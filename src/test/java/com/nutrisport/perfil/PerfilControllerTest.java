@@ -120,6 +120,46 @@ class PerfilControllerTest extends IntegracionBase {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM perfil_deportivo", Integer.class)).isZero();
     }
 
+    @Test
+    void sinTiposComidaSeUsanLosDePorDefectoDeSusComidasAlDia() throws Exception {
+        guardarPerfil(perfil("1995-05-10", "170", "MANTENER", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiposComida").value(org.hamcrest.Matchers.contains("DESAYUNO", "COMIDA",
+                        "MERIENDA", "CENA")));
+    }
+
+    @Test
+    void losTiposComidaElegidosSeGuardanEnElOrdenDelDia() throws Exception {
+        guardarPerfil(conTipos("\"CENA\", \"PRE_ENTRENO\", \"DESAYUNO\", \"MEDIA_MANANA\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tiposComida").value(org.hamcrest.Matchers.contains("DESAYUNO", "MEDIA_MANANA",
+                        "PRE_ENTRENO", "CENA")));
+        mockMvc.perform(conToken(get(RUTA_PERFIL)))
+                .andExpect(jsonPath("$.tiposComida").value(org.hamcrest.Matchers.contains("DESAYUNO", "MEDIA_MANANA",
+                        "PRE_ENTRENO", "CENA")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM perfil_deportivo_tipo_comida", Integer.class))
+                .isEqualTo(4);
+
+        // Una petición sin tiposComida (cliente anterior) conserva los elegidos si siguen cuadrando.
+        guardarPerfil(perfil("1995-05-10", "170", "MANTENER", null))
+                .andExpect(jsonPath("$.tiposComida").value(org.hamcrest.Matchers.contains("DESAYUNO", "MEDIA_MANANA",
+                        "PRE_ENTRENO", "CENA")));
+    }
+
+    @Test
+    void unNumeroDeTiposComidaDistintoDeLasComidasAlDiaDevuelve400() throws Exception {
+        guardarPerfil(conTipos("\"DESAYUNO\", \"COMIDA\", \"CENA\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].campo").value("tiposComida"));
+        guardarPerfil(conTipos("\"DESAYUNO\", \"COMIDA\", \"CENA\", \"CENA\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].campo").value("tiposComida"));
+        guardarPerfil(conTipos("\"DESAYUNO\", \"COMIDA\", \"CENA\", \"OTRO\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].campo").value("tiposComida"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM perfil_deportivo", Integer.class)).isZero();
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Preferencias
     // ---------------------------------------------------------------------------------------------
@@ -140,6 +180,49 @@ class PerfilControllerTest extends IntegracionBase {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].tipo").value("INTOLERANCIA"))
                 .andExpect(jsonPath("$[0].intolerancia").value("LACTOSA"));
+    }
+
+    @Test
+    void lasOpcionesAmpliadasYLasPersonalizadasSeGuardan() throws Exception {
+        reemplazarPreferencias("""
+                {"preferencias": [
+                    {"tipo": "ALERGIA", "detalle": "  Frutas  ", "severidad": "PREFERENCIA"},
+                    {"tipo": "INTOLERANCIA", "intolerancia": "GLUTEN", "severidad": "ESTRICTA"},
+                    {"tipo": "INTOLERANCIA", "intolerancia": "HISTAMINA", "severidad": "PREFERENCIA"},
+                    {"tipo": "INTOLERANCIA", "detalle": "Pimiento", "severidad": "PREFERENCIA"},
+                    {"tipo": "DIETA", "dieta": "MEDITERRANEA", "severidad": "PREFERENCIA"},
+                    {"tipo": "DIETA", "dieta": "PERSONALIZADA", "detalle": "Sin azúcar añadido", "severidad": "PREFERENCIA"}
+                ]}""")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$[0].detalle").value("Frutas"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM preferencia_alimentaria WHERE detalle IS NOT NULL",
+                Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    void loQueNoSePuedeFiltrarSoloSeAdmiteComoPreferencia() throws Exception {
+        reemplazarPreferencias("""
+                {"preferencias": [
+                    {"tipo": "ALERGIA", "detalle": "Kiwi", "severidad": "ESTRICTA"},
+                    {"tipo": "INTOLERANCIA", "intolerancia": "FRUCTOSA", "severidad": "ESTRICTA"},
+                    {"tipo": "DIETA", "dieta": "PALEO", "severidad": "ESTRICTA"}
+                ]}""")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(3))
+                .andExpect(jsonPath("$.errors[0].campo").value("preferencias[0].severidad"));
+    }
+
+    @Test
+    void unaAlergiaConAlergenoYDetalleOUnDetalleEnUnaDietaNormalDevuelve400() throws Exception {
+        reemplazarPreferencias("""
+                {"preferencias": [
+                    {"tipo": "ALERGIA", "alergeno": "SOJA", "detalle": "Soja", "severidad": "ESTRICTA"},
+                    {"tipo": "DIETA", "dieta": "VEGANA", "detalle": "x", "severidad": "ESTRICTA"}
+                ]}""")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].campo").value("preferencias[0].alergeno"))
+                .andExpect(jsonPath("$.errors[1].campo").value("preferencias[1].detalle"));
     }
 
     @Test
@@ -178,6 +261,12 @@ class PerfilControllerTest extends IntegracionBase {
     private ResultActions reemplazarPreferencias(String cuerpo) throws Exception {
         return mockMvc.perform(
                 conToken(put(RUTA_PREFERENCIAS)).contentType(MediaType.APPLICATION_JSON).content(cuerpo));
+    }
+
+    /** Perfil válido de 4 comidas con estas franjas (lista JSON sin corchetes). */
+    private static String conTipos(String tipos) {
+        return perfil("1995-05-10", "170", "MANTENER", null)
+                .replace("\"comidasPorDia\": 4", "\"comidasPorDia\": 4, \"tiposComida\": [" + tipos + "]");
     }
 
     /** Perfil válido salvo por los valores indicados; {@code fechaCompeticion} nula se omite. */

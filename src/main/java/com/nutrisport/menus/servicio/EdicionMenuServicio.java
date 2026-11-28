@@ -25,7 +25,6 @@ import com.nutrisport.menus.entidad.MenuSemanal;
 import com.nutrisport.menus.recomendacion.ContextoGeneracion;
 import com.nutrisport.menus.recomendacion.MotorRecomendacion;
 import com.nutrisport.menus.recomendacion.PuntuadorRecetas;
-import com.nutrisport.menus.recomendacion.RepartoFranjas;
 import com.nutrisport.menus.recomendacion.SeleccionFranja;
 import com.nutrisport.menus.repositorio.ComidaPlanificadaRepositorio;
 import com.nutrisport.menus.repositorio.MenuSemanalRepositorio;
@@ -476,7 +475,7 @@ public class EdicionMenuServicio {
         }
         Nutrientes hueco = restarSinNegativos(objetivo.total(), ocupado);
 
-        LinkedHashMap<TipoComida, BigDecimal> reparto = RepartoFranjas.de(contexto.comidasPorDia());
+        LinkedHashMap<TipoComida, BigDecimal> reparto = contexto.reparto();
         BigDecimal porcentajeFranja = reparto.getOrDefault(tipoComida, PORCENTAJE_FUERA_DE_REPARTO);
         BigDecimal porcentajeLibres = porcentajeFranja;
         for (Map.Entry<TipoComida, BigDecimal> franja : reparto.entrySet()) {

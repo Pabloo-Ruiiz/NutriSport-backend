@@ -4,6 +4,8 @@ import com.nutrisport.actividad.repositorio.TipoActividadRepositorio;
 import com.nutrisport.auth.entidad.Usuario;
 import com.nutrisport.auth.repositorio.UsuarioRepositorio;
 import com.nutrisport.auth.seguridad.SeguridadUtils;
+import com.nutrisport.comidas.entidad.FranjasDelDia;
+import com.nutrisport.comidas.entidad.TipoComida;
 import com.nutrisport.comun.dto.ErrorCampo;
 import com.nutrisport.comun.excepcion.PeticionInvalidaException;
 import com.nutrisport.comun.excepcion.RecursoNoEncontradoException;
@@ -27,7 +29,9 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,11 +86,13 @@ public class PerfilServicio {
      */
     public PerfilResponse guardar(PerfilRequest peticion) {
         validarFechaCompeticion(peticion);
+        validarTiposComida(peticion);
         UUID usuarioId = seguridadUtils.usuarioActualId();
         PerfilDeportivo perfil = perfilRepositorio.findByUsuarioId(usuarioId)
                 .orElseGet(() -> nuevoPerfil(usuarioId));
         validarDeportePrincipal(peticion.deportePrincipal(), perfil.getDeportePrincipal());
         perfilMapper.actualizar(peticion, perfil);
+        perfil.setTiposComida(tiposComida(peticion, perfil));
         perfil = perfilRepositorio.save(perfil);
         if (!perfil.isObjetivosManuales()) {
             aplicarObjetivosCalculados(perfil, calcular(perfil));
@@ -188,6 +194,7 @@ public class PerfilServicio {
                 .map(dto -> {
                     PreferenciaAlimentaria preferencia = perfilMapper.aEntidad(dto);
                     preferencia.setUsuario(usuario);
+                    preferencia.setDetalle(dto.detalle() == null ? null : dto.detalle().strip());
                     return preferencia;
                 })
                 .toList();
@@ -219,6 +226,28 @@ public class PerfilServicio {
         }
     }
 
+    /** Si se envían franjas, tienen que ser exactamente {@code comidasPorDia} franjas elegibles distintas. */
+    private static void validarTiposComida(PerfilRequest peticion) {
+        if (peticion.tiposComida() != null && peticion.comidasPorDia() != null
+                && !FranjasDelDia.esValida(peticion.tiposComida(), peticion.comidasPorDia())) {
+            throw new PeticionInvalidaException(DATOS_NO_VALIDOS, List.of(new ErrorCampo("tiposComida",
+                    "Elige exactamente " + peticion.comidasPorDia() + " comidas distintas")));
+        }
+    }
+
+    /**
+     * Franjas que se guardan: las enviadas; si no se envían (clientes anteriores), las que ya tenía si siguen
+     * cuadrando con sus comidas al día, o las de por defecto.
+     */
+    private static Set<TipoComida> tiposComida(PerfilRequest peticion, PerfilDeportivo perfil) {
+        if (peticion.tiposComida() != null) {
+            return EnumSet.copyOf(peticion.tiposComida());
+        }
+        Set<TipoComida> actuales = perfil.getTiposComida();
+        return FranjasDelDia.esValida(actuales, peticion.comidasPorDia()) ? EnumSet.copyOf(actuales)
+                : EnumSet.copyOf(FranjasDelDia.porDefecto(peticion.comidasPorDia()));
+    }
+
     private static void validarFechaCompeticion(PerfilRequest peticion) {
         if (peticion.objetivo() == ObjetivoDeportivo.COMPETICION && peticion.fechaCompeticion() == null) {
             throw new PeticionInvalidaException(DATOS_NO_VALIDOS, List.of(new ErrorCampo("fechaCompeticion",
@@ -228,8 +257,10 @@ public class PerfilServicio {
 
     /**
      * Cada preferencia debe llevar el dato que corresponde a su tipo y ninguno de los otros (CHECK
-     * ck_preferencia_alimentaria_coherencia de V3). Halal y kosher solo se admiten como preferencia
-     * blanda (§3.B).
+     * ck_preferencia_alimentaria_coherencia de V20). Una alergia o intolerancia lleva su código o, si no está en la
+     * lista, un {@code detalle}; la dieta PERSONALIZADA puede llevar {@code detalle}. Lo que no se puede comprobar
+     * con los datos (alergias e intolerancias personalizadas, fructosa, sorbitol, histamina y las dietas que no
+     * filtran) solo se admite como PREFERENCIA (§3.B).
      */
     private static void validarPreferencias(List<PreferenciaDto> preferencias) {
         List<ErrorCampo> errores = new ArrayList<>();
@@ -240,37 +271,55 @@ public class PerfilServicio {
             boolean conIntolerancia = p.intolerancia() != null;
             boolean conDieta = p.dieta() != null;
             boolean conAlimentoOCategoria = p.alimentoId() != null || p.categoriaId() != null;
+            boolean conDetalle = p.detalle() != null && !p.detalle().isBlank();
+            if (p.detalle() != null && !conDetalle) {
+                errores.add(new ErrorCampo(prefijo + "detalle", "Escribe el detalle o no lo envíes"));
+            }
+            boolean estricta = p.severidad() == Severidad.ESTRICTA;
             switch (p.tipo()) {
                 case ALERGIA -> {
-                    exigir(conAlergeno, prefijo + "alergeno", "Es obligatorio en una alergia", errores);
+                    exigir(conAlergeno != conDetalle, prefijo + "alergeno",
+                            "Indica el alérgeno o, si no está en la lista, el detalle (no los dos)", errores);
                     prohibir(conIntolerancia || conDieta || conAlimentoOCategoria, prefijo,
-                            "Una alergia solo admite el alérgeno", errores);
+                            "Una alergia solo admite el alérgeno o el detalle", errores);
+                    soloPreferencia(conDetalle && !conAlergeno && estricta, prefijo,
+                            "Una alergia personalizada no se puede filtrar: guárdala como PREFERENCIA", errores);
                 }
                 case INTOLERANCIA -> {
-                    exigir(conIntolerancia, prefijo + "intolerancia", "Es obligatoria en una intolerancia", errores);
+                    exigir(conIntolerancia != conDetalle, prefijo + "intolerancia",
+                            "Indica la intolerancia o, si no está en la lista, el detalle (no los dos)", errores);
                     prohibir(conAlergeno || conDieta || conAlimentoOCategoria, prefijo,
-                            "Una intolerancia solo admite la intolerancia", errores);
+                            "Una intolerancia solo admite la intolerancia o el detalle", errores);
+                    boolean filtrable = conIntolerancia && p.intolerancia().seFiltra();
+                    soloPreferencia(!filtrable && estricta, prefijo,
+                            "Esta intolerancia no se puede filtrar: guárdala como PREFERENCIA", errores);
                 }
                 case DIETA -> {
                     exigir(conDieta, prefijo + "dieta", "Es obligatoria en una dieta", errores);
                     prohibir(conAlergeno || conIntolerancia || conAlimentoOCategoria, prefijo,
                             "Una dieta solo admite la dieta", errores);
-                    if ((p.dieta() == Dieta.HALAL || p.dieta() == Dieta.KOSHER)
-                            && p.severidad() == Severidad.ESTRICTA) {
-                        errores.add(new ErrorCampo(prefijo + "severidad",
-                                "Halal y kosher solo se admiten como PREFERENCIA"));
+                    if (conDetalle && p.dieta() != Dieta.PERSONALIZADA) {
+                        errores.add(new ErrorCampo(prefijo + "detalle", "Solo la dieta personalizada admite detalle"));
                     }
+                    soloPreferencia(conDieta && !p.dieta().seFiltra() && estricta, prefijo,
+                            "Esta dieta no se puede filtrar: guárdala como PREFERENCIA", errores);
                 }
                 case RECHAZO, FAVORITO -> {
                     exigir(conAlimentoOCategoria, prefijo + "alimentoId", "Indica un alimento o una categoría",
                             errores);
-                    prohibir(conAlergeno || conIntolerancia || conDieta, prefijo,
+                    prohibir(conAlergeno || conIntolerancia || conDieta || conDetalle, prefijo,
                             "Un rechazo o favorito solo admite alimento o categoría", errores);
                 }
             }
         }
         if (!errores.isEmpty()) {
             throw new PeticionInvalidaException(DATOS_NO_VALIDOS, errores);
+        }
+    }
+
+    private static void soloPreferencia(boolean incumple, String prefijo, String mensaje, List<ErrorCampo> errores) {
+        if (incumple) {
+            errores.add(new ErrorCampo(prefijo + "severidad", mensaje));
         }
     }
 

@@ -1,8 +1,12 @@
 package com.nutrisport.perfil.entidad;
 
 import com.nutrisport.auth.entidad.Usuario;
+import com.nutrisport.comidas.entidad.FranjasDelDia;
+import com.nutrisport.comidas.entidad.TipoComida;
 import com.nutrisport.comun.entidad.EntidadBase;
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -12,6 +16,9 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Perfil deportivo y nutricional del usuario (tabla {@code perfil_deportivo}, §3.B y §6.1). Los
@@ -68,6 +75,16 @@ public class PerfilDeportivo extends EntidadBase {
 
     @Column(name = "comidas_por_dia", nullable = false)
     private Short comidasPorDia;
+
+    /**
+     * Franjas de comida elegidas (V19), tantas como {@code comidasPorDia}. Vacío o incoherente: se usan las de por
+     * defecto ({@link #getTiposComidaEfectivos()}).
+     */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "perfil_deportivo_tipo_comida", joinColumns = @JoinColumn(name = "perfil_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_comida", nullable = false, length = 15)
+    private Set<TipoComida> tiposComida = EnumSet.noneOf(TipoComida.class);
 
     @Column(name = "tiempo_max_cocina_min")
     private Short tiempoMaxCocinaMin;
@@ -192,6 +209,25 @@ public class PerfilDeportivo extends EntidadBase {
 
     public void setComidasPorDia(Short comidasPorDia) {
         this.comidasPorDia = comidasPorDia;
+    }
+
+    public Set<TipoComida> getTiposComida() {
+        return tiposComida;
+    }
+
+    /** Sustituye las franjas elegidas (se copian; la colección gestionada no se reemplaza). */
+    public void setTiposComida(Set<TipoComida> tiposComida) {
+        this.tiposComida.clear();
+        if (tiposComida != null) {
+            this.tiposComida.addAll(tiposComida);
+        }
+    }
+
+    /** Franjas del usuario en el orden del día: las elegidas si son coherentes con sus comidas al día; si no, las de por defecto. */
+    public List<TipoComida> getTiposComidaEfectivos() {
+        int comidas = comidasPorDia == null ? 3 : comidasPorDia;
+        return FranjasDelDia.esValida(tiposComida, comidas) ? FranjasDelDia.ordenar(tiposComida)
+                : FranjasDelDia.porDefecto(comidas);
     }
 
     public Short getTiempoMaxCocinaMin() {

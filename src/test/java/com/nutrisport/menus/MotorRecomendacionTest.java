@@ -182,6 +182,43 @@ class MotorRecomendacionTest {
     }
 
     @Test
+    void elRepartoDeLasFranjasElegidasEsProporcionalYSumaCien() {
+        // Las de por defecto (en cualquier orden) dan la tabla de siempre.
+        assertThat(RepartoFranjas.de(List.of(TipoComida.CENA, TipoComida.DESAYUNO, TipoComida.COMIDA)))
+                .containsExactlyEntriesOf(RepartoFranjas.de(3));
+        // Otra selección: proporcional a los pesos y en el orden del día.
+        assertThat(RepartoFranjas.de(List.of(TipoComida.CENA, TipoComida.PRE_ENTRENO, TipoComida.COMIDA,
+                TipoComida.DESAYUNO))).containsExactly(Map.entry(TipoComida.DESAYUNO, pct(25)),
+                        Map.entry(TipoComida.COMIDA, pct(35)), Map.entry(TipoComida.PRE_ENTRENO, pct(10)),
+                        Map.entry(TipoComida.CENA, pct(30)));
+        // 25/65, 10/65 y 30/65 → 38 + 15 + 46 = 99; el punto que falta va a la de más peso (la cena).
+        assertThat(RepartoFranjas.de(List.of(TipoComida.DESAYUNO, TipoComida.POST_ENTRENO, TipoComida.CENA)))
+                .containsExactly(Map.entry(TipoComida.DESAYUNO, pct(38)),
+                        Map.entry(TipoComida.POST_ENTRENO, pct(15)), Map.entry(TipoComida.CENA, pct(47)));
+        assertThatThrownBy(() -> RepartoFranjas.de(List.of(TipoComida.DESAYUNO, TipoComida.OTRO, TipoComida.CENA)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RepartoFranjas.de(List.of(TipoComida.DESAYUNO, TipoComida.DESAYUNO,
+                TipoComida.CENA))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> RepartoFranjas.de(List.of(TipoComida.DESAYUNO, TipoComida.CENA)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void elContextoUsaLasFranjasElegidasOLasDePorDefecto() {
+        ContextoGeneracion elegidas = new ContextoGeneracion(RestriccionesUsuario.NINGUNA, Set.of(), null, 3,
+                List.of(TipoComida.CENA, TipoComida.MERIENDA, TipoComida.DESAYUNO));
+        assertThat(elegidas.tiposComida()).containsExactly(TipoComida.DESAYUNO, TipoComida.MERIENDA,
+                TipoComida.CENA);
+        assertThat(elegidas.reparto().keySet()).containsExactly(TipoComida.DESAYUNO, TipoComida.MERIENDA,
+                TipoComida.CENA);
+        // Sin elegir, o si no cuadran con las comidas al día: las de por defecto.
+        assertThat(new ContextoGeneracion(RestriccionesUsuario.NINGUNA, Set.of(), null, 4).tiposComida())
+                .containsExactly(TipoComida.DESAYUNO, TipoComida.COMIDA, TipoComida.MERIENDA, TipoComida.CENA);
+        assertThat(new ContextoGeneracion(RestriccionesUsuario.NINGUNA, Set.of(), null, 4,
+                List.of(TipoComida.DESAYUNO, TipoComida.CENA, TipoComida.COMIDA)).tiposComida()).hasSize(4);
+    }
+
+    @Test
     void laPuntuacionSigueLaFormulaYSusBonificaciones() {
         Receta receta = receta(99, "Tofu con arroz", List.of(garbanzos), List.of("COMIDA", "MERIENDA"),
                 nutrientes("500", "30", "60", "15"));

@@ -1,5 +1,6 @@
 package com.nutrisport.perfil.dto;
 
+import com.nutrisport.comidas.entidad.TipoComida;
 import com.nutrisport.comun.validacion.MayorDeEdad;
 import com.nutrisport.perfil.entidad.NivelActividad;
 import com.nutrisport.perfil.entidad.ObjetivoDeportivo;
@@ -15,11 +16,14 @@ import jakarta.validation.constraints.Past;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Crea o sustituye el perfil deportivo (PUT /api/v1/perfil, §7.2). Los rangos son los de los CHECK
  * de V3. {@code fechaCompeticion} es obligatoria si el objetivo es {@code COMPETICION} (lo comprueba
- * el servicio). Los objetivos nutricionales no se envían aquí.
+ * el servicio). Los objetivos nutricionales no se envían aquí. {@code tiposComida} son las franjas elegidas
+ * (Desayuno, Almuerzo = MEDIA_MANANA, Comida, Merienda, Cena, Pre-entreno y Post-entreno): opcional; si se envía,
+ * exactamente {@code comidasPorDia} distintas (lo comprueba el servicio); si no, las de por defecto.
  */
 public record PerfilRequest(
         @NotNull(message = "La fecha de nacimiento es obligatoria")
@@ -76,5 +80,8 @@ public record PerfilRequest(
 
         @Min(value = 0, message = "El tiempo máximo de cocina debe estar entre 0 y 600 minutos")
         @Max(value = 600, message = "El tiempo máximo de cocina debe estar entre 0 y 600 minutos")
-        Integer tiempoMaxCocinaMin) {
+        Integer tiempoMaxCocinaMin,
+
+        @Size(max = 6, message = "Elige como mucho 6 comidas")
+        List<TipoComida> tiposComida) {
 }
