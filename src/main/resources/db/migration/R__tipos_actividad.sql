@@ -9,6 +9,12 @@
 -- Dos valores no figuran como tales en el Compendium y son aproximaciones:
 --   PADEL    → 6.0, estimado (el Compendium de 2011 no tiene código de pádel).
 --   CROSSFIT → 8.0, el de "entrenamiento en circuito, esfuerzo vigoroso".
+-- Deportes añadidos para el selector de deporte principal (onboarding y perfil):
+--   TRAIL           → 9.0, "running, cross country".
+--   ESQUI           → 5.3, "skiing, downhill, alpine or snowboarding, moderate effort, general".
+--   ESCALADA        → 8.0, "rock or mountain climbing".
+--   FITNESS_HIBRIDO → 8.0, estimado como "entrenamiento en circuito, esfuerzo vigoroso" (no tiene código propio).
+--   TRIATLON        → 8.0, estimado (el Compendium no tiene código de triatlón; cada disciplina tiene el suyo).
 
 INSERT INTO tipo_actividad (codigo, nombre, met, categoria, activo)
 VALUES
@@ -31,7 +37,12 @@ VALUES
     ('ELIPTICA_MODERADA',       'Elíptica, esfuerzo moderado',        5.0,  'CARDIO',       true),
     ('CAMINAR_5_6KMH',          'Caminar a 5,6 km/h',                 4.3,  'CAMINAR',      true),
     ('SENDERISMO',              'Senderismo',                         6.0,  'CAMINAR',      true),
-    ('YOGA',                    'Yoga',                               2.5,  'FLEXIBILIDAD', true)
+    ('YOGA',                    'Yoga',                               2.5,  'FLEXIBILIDAD', true),
+    ('TRAIL',                   'Trail running',                      9.0,  'CARRERA',      true),
+    ('FITNESS_HIBRIDO',         'Fitness híbrido',                    8.0,  'FUERZA',       true),
+    ('TRIATLON',                'Triatlón',                           8.0,  'MULTIDEPORTE', true),
+    ('ESQUI',                   'Esquí',                              5.3,  'MONTANA',      true),
+    ('ESCALADA',                'Escalada',                           8.0,  'MONTANA',      true)
 ON CONFLICT (codigo) DO UPDATE SET
     nombre    = EXCLUDED.nombre,
     met       = EXCLUDED.met,

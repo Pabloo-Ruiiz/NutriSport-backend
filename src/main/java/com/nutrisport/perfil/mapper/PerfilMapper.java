@@ -19,6 +19,7 @@ import org.mapstruct.ReportingPolicy;
 public interface PerfilMapper {
 
     @Mapping(target = "pesoKg", source = "pesoActualKg")
+    @Mapping(target = "tiposComida", source = "tiposComidaEfectivos")
     PerfilResponse aRespuesta(PerfilDeportivo perfil);
 
     /** Copia los datos editables de la petición sobre el perfil (nuevo o existente). */
@@ -29,6 +30,8 @@ public interface PerfilMapper {
     @Mapping(target = "objetivoCarbohidratosG", ignore = true)
     @Mapping(target = "objetivoGrasaG", ignore = true)
     @Mapping(target = "objetivosManuales", ignore = true)
+    @Mapping(target = "tiposComida", ignore = true) // las valida y asigna PerfilServicio
+    @Mapping(target = "tiposComidaEfectivos", ignore = true)
     void actualizar(PerfilRequest peticion, @MappingTarget PerfilDeportivo perfil);
 
     PreferenciaDto aDto(PreferenciaAlimentaria preferencia);

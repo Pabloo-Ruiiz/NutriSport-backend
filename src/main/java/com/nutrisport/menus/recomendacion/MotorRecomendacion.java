@@ -145,7 +145,7 @@ public final class MotorRecomendacion {
 
     /** Si alguna receta puede ir en alguna franja del reparto del usuario. */
     public static boolean hayCandidatas(ContextoGeneracion contexto, List<Receta> candidatas) {
-        Set<TipoComida> franjas = RepartoFranjas.de(contexto.comidasPorDia()).keySet();
+        Set<TipoComida> franjas = contexto.reparto().keySet();
         return candidatas.stream().anyMatch(receta -> franjas.stream()
                 .anyMatch(franja -> esCandidata(receta, contexto, franja)));
     }
@@ -163,7 +163,7 @@ public final class MotorRecomendacion {
      */
     public ResultadoDia generarDia(ContextoGeneracion contexto, Nutrientes objetivoDia, boolean diaEntreno,
             List<Receta> candidatas, Set<UUID> usadasRecientes, List<SeleccionFranja> bloqueadas) {
-        LinkedHashMap<TipoComida, BigDecimal> reparto = RepartoFranjas.de(contexto.comidasPorDia());
+        LinkedHashMap<TipoComida, BigDecimal> reparto = contexto.reparto();
         List<SeleccionFranja> fijas = (bloqueadas == null ? List.<SeleccionFranja>of() : bloqueadas).stream()
                 .map(s -> s.bloqueada() ? s : new SeleccionFranja(s.tipoComida(), s.receta(), s.raciones(), true))
                 .toList();

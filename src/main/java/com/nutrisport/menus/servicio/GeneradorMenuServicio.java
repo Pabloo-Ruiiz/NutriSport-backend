@@ -211,14 +211,14 @@ public class GeneradorMenuServicio {
 
     /**
      * Datos del usuario para el motor: restricciones estrictas, favoritas y, si hay perfil, su tiempo máximo de cocina
-     * y sus comidas al día (sin perfil: sin límite de tiempo y 3 comidas).
+     * y sus comidas al día con sus franjas (sin perfil: sin límite de tiempo y 3 comidas).
      */
     ContextoGeneracion contexto(UUID usuarioId, PerfilDeportivo perfil, List<Receta> candidatas) {
         Integer tiempoMax = perfil == null || perfil.getTiempoMaxCocinaMin() == null ? null
                 : perfil.getTiempoMaxCocinaMin().intValue();
         int comidasPorDia = perfil == null || perfil.getComidasPorDia() == null ? 3 : perfil.getComidasPorDia();
         return new ContextoGeneracion(restriccionesServicio.estrictasDe(usuarioId), favoritas(usuarioId, candidatas),
-                tiempoMax, comidasPorDia);
+                tiempoMax, comidasPorDia, perfil == null ? null : perfil.getTiposComidaEfectivos());
     }
 
     /** 422 SIN_RECETAS_COMPATIBLES si ninguna receta pasa el filtro duro en ninguna franja. */

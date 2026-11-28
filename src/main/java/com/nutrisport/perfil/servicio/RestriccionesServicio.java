@@ -1,6 +1,8 @@
 package com.nutrisport.perfil.servicio;
 
+import com.nutrisport.perfil.entidad.Alergeno;
 import com.nutrisport.perfil.entidad.Dieta;
+import com.nutrisport.perfil.entidad.Intolerancia;
 import com.nutrisport.perfil.entidad.PreferenciaAlimentaria;
 import com.nutrisport.perfil.entidad.Severidad;
 import com.nutrisport.perfil.repositorio.PreferenciaAlimentariaRepositorio;
@@ -35,8 +37,19 @@ public class RestriccionesServicio {
                 .toList();
         for (PreferenciaAlimentaria preferencia : estrictas) {
             switch (preferencia.getTipo()) {
-                case ALERGIA -> alergenos.add(preferencia.getAlergeno().name());
-                case INTOLERANCIA -> lactosa = true; // LACTOSA es la única intolerancia
+                case ALERGIA -> {
+                    // Las personalizadas (solo detalle) no se pueden comprobar: son siempre PREFERENCIA.
+                    if (preferencia.getAlergeno() != null) {
+                        alergenos.add(preferencia.getAlergeno().name());
+                    }
+                }
+                case INTOLERANCIA -> {
+                    if (preferencia.getIntolerancia() == Intolerancia.LACTOSA) {
+                        lactosa = true;
+                    } else if (preferencia.getIntolerancia() == Intolerancia.GLUTEN) {
+                        alergenos.add(Alergeno.GLUTEN.name()); // gluten o celiaquía: como el alérgeno
+                    }
+                }
                 case DIETA -> dietas.add(preferencia.getDieta());
                 case RECHAZO -> {
                     if (preferencia.getAlimentoId() != null) {

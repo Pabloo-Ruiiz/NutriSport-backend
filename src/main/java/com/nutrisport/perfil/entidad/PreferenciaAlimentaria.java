@@ -54,6 +54,10 @@ public class PreferenciaAlimentaria extends EntidadBase {
     @Column(name = "severidad", nullable = false, length = 12)
     private Severidad severidad;
 
+    /** Texto libre: una alergia o intolerancia que no está en la lista, o la descripción de una dieta personalizada. */
+    @Column(name = "detalle", length = 80)
+    private String detalle;
+
     public PreferenciaAlimentaria() {
     }
 
@@ -111,6 +115,14 @@ public class PreferenciaAlimentaria extends EntidadBase {
 
     public void setCategoriaId(UUID categoriaId) {
         this.categoriaId = categoriaId;
+    }
+
+    public String getDetalle() {
+        return detalle;
+    }
+
+    public void setDetalle(String detalle) {
+        this.detalle = detalle;
     }
 
     public Severidad getSeveridad() {
