@@ -6,6 +6,7 @@ import com.nutrisport.recetas.entidad.Receta;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -15,6 +16,7 @@ import java.util.UUID;
  * 0,5·|Δkcal%| + 0,3·|Δproteína%| + 0,1·|ΔHC%| + 0,1·|Δgrasa%|   (respecto al objetivo de la franja)
  * − 15  si es favorita
  * + 25  si la receta se usó en los 2 días anteriores
+ * + 8   por cada vez que la receta ya está en el menú (variedad en toda la semana)
  * − 10  si es día de entreno y la receta tiene la etiqueta "pre-entreno" (solo en la MERIENDA) o "post-entreno"
  * </pre>
  * Δx% = (aportado − objetivo) / objetivo × 100. Si el objetivo de un nutriente es 0, la desviación es 0 si no se
@@ -33,6 +35,8 @@ public final class PuntuadorRecetas {
     static final double PESO_GRASA = 0.1;
     static final double BONO_FAVORITA = -15;
     static final double PENALIZACION_REPETIDA = 25;
+    /** Por cada vez que la receta ya se ha usado en el menú: reparte las recetas por toda la semana. */
+    static final double PENALIZACION_POR_USO = 8;
     static final double BONO_ENTRENO = -10;
 
     public static final String ETIQUETA_PRE_ENTRENO = "pre-entreno";
@@ -51,7 +55,20 @@ public final class PuntuadorRecetas {
      */
     public static double puntuar(Receta receta, BigDecimal raciones, Nutrientes objetivoFranja,
             ContextoGeneracion contexto, Set<UUID> usadasRecientes, boolean diaEntreno, TipoComida tipoComida) {
+        return puntuar(receta, raciones, objetivoFranja, contexto, usadasRecientes, Map.of(), diaEntreno, tipoComida);
+    }
+
+    /**
+     * Como {@link #puntuar(Receta, BigDecimal, Nutrientes, ContextoGeneracion, Set, boolean, TipoComida)}, con las
+     * veces que cada receta ya está en el menú ({@link #PENALIZACION_POR_USO} por cada una).
+     */
+    public static double puntuar(Receta receta, BigDecimal raciones, Nutrientes objetivoFranja,
+            ContextoGeneracion contexto, Set<UUID> usadasRecientes, Map<UUID, Integer> usosEnMenu, boolean diaEntreno,
+            TipoComida tipoComida) {
         double puntuacion = ajuste(nutrientesPorRacion(receta).escalar(raciones), objetivoFranja);
+        if (receta.getId() != null) {
+            puntuacion += PENALIZACION_POR_USO * usosEnMenu.getOrDefault(receta.getId(), 0);
+        }
         if (contexto.esFavorita(receta.getId())) {
             puntuacion += BONO_FAVORITA;
         }

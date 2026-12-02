@@ -107,6 +107,28 @@ class AlimentoBusquedaTest extends IntegracionBase {
     }
 
     @Test
+    void misAlimentosListaSoloLosPrivadosActivosDelUsuarioElMasRecientePrimero() throws Exception {
+        guardar("Tortitas de avena", CEREALES, Visibilidad.PRIVADO, usuarioA.usuario());
+        Alimento desactivado = guardar("Bizcocho antiguo", CEREALES, Visibilidad.PRIVADO, usuarioA.usuario());
+        desactivado.setActivo(false);
+        alimentoRepositorio.save(desactivado);
+        guardar("Batido de Berta", FRUTAS, Visibilidad.PRIVADO, usuarioB.usuario());
+
+        mockMvc.perform(get("/api/v1/alimentos/propios")
+                        .header("Authorization", usuarioA.cabeceraAutorizacion()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].nombre").value("Tortitas de avena"))
+                .andExpect(jsonPath("$.content[1].nombre").value("Batido casero de Ana"));
+
+        mockMvc.perform(get("/api/v1/alimentos/propios")
+                        .header("Authorization", usuarioB.cabeceraAutorizacion()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].nombre").value("Batido de Berta"));
+    }
+
+    @Test
     void elDetalleDeUnAlimentoPrivadoDeOtroUsuarioDevuelve404() throws Exception {
         mockMvc.perform(get("/api/v1/alimentos/{id}", privadoDeA.getId())
                         .header("Authorization", usuarioA.cabeceraAutorizacion()))

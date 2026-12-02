@@ -130,7 +130,8 @@ class FoodDataCentralServicioTest {
 
     private FoodDataCentralServicio servicio(String clave) {
         IntegracionProperties propiedades = new IntegracionProperties(null, null,
-                new IntegracionProperties.Proveedor(servidor.url() + "/fdc/v1", null, null, null, null, clave, 1000, 300));
+                new IntegracionProperties.Proveedor(servidor.url() + "/fdc/v1", null, null, null, null, clave, 1000, 300),
+                null);
         return new FoodDataCentralServicio(RestClient.builder(), propiedades, new LimitadorProveedor(), estado,
                 Clock.systemUTC(), Duration.ZERO);
     }

@@ -10,14 +10,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param off       Open Food Facts
  * @param themealdb TheMealDB
  * @param usda      USDA FoodData Central
+ * @param pexels    Pexels (fotos de recetas)
  */
 @ConfigurationProperties(prefix = "app.integracion")
-public record IntegracionProperties(Proveedor off, Proveedor themealdb, Proveedor usda) {
+public record IntegracionProperties(Proveedor off, Proveedor themealdb, Proveedor usda, Proveedor pexels) {
 
     public IntegracionProperties {
         off = off != null ? off : Proveedor.VACIO;
         themealdb = themealdb != null ? themealdb : Proveedor.VACIO;
         usda = usda != null ? usda : Proveedor.VACIO;
+        pexels = pexels != null ? pexels : Proveedor.VACIO;
     }
 
     /** Configuración de un proveedor concreto. */
@@ -26,6 +28,7 @@ public record IntegracionProperties(Proveedor off, Proveedor themealdb, Proveedo
             case OPEN_FOOD_FACTS -> off;
             case THEMEALDB -> themealdb;
             case USDA -> usda;
+            case PEXELS -> pexels;
         };
     }
 

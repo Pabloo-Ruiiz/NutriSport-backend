@@ -22,6 +22,27 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class AsyncConfig {
 
     public static final String EJECUTOR_IA = "ejecutorIa";
+    public static final String EJECUTOR_CORREO = "ejecutorCorreo";
+
+    /**
+     * Envío de correos (Gmail tarda 1-3 s): el registro y los demás endpoints responden sin esperarlo.
+     * Con {@code app.correo.async-sincrono=true} (tests) se envía en el mismo hilo.
+     */
+    @Bean(name = EJECUTOR_CORREO)
+    public TaskExecutor ejecutorCorreo(@Value("${app.correo.async-sincrono:false}") boolean sincrono) {
+        if (sincrono) {
+            return new SyncTaskExecutor();
+        }
+        ThreadPoolTaskExecutor ejecutor = new ThreadPoolTaskExecutor();
+        ejecutor.setCorePoolSize(1);
+        ejecutor.setMaxPoolSize(2);
+        ejecutor.setQueueCapacity(100);
+        ejecutor.setThreadNamePrefix("correo-");
+        ejecutor.setWaitForTasksToCompleteOnShutdown(true);
+        ejecutor.setAwaitTerminationSeconds(20);
+        ejecutor.initialize();
+        return ejecutor;
+    }
 
     @Bean(name = EJECUTOR_IA)
     public TaskExecutor ejecutorIa(@Value("${app.ia.async-sincrono:false}") boolean sincrono) {

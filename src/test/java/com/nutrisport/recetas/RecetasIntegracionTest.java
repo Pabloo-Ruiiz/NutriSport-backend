@@ -73,6 +73,8 @@ class RecetasIntegracionTest extends IntegracionBase {
     private ImportadorAlimentosCsv importadorAlimentos;
     @Autowired
     private ImportadorRecetasJson importadorRecetas;
+    @Autowired
+    private com.nutrisport.recetas.servicio.CatalogoRecetasServicio catalogoRecetas;
 
     private UsuarioConToken deportista;
     private ResultadoImportacion resultadoRecetas;
@@ -282,6 +284,40 @@ class RecetasIntegracionTest extends IntegracionBase {
         assertThat(MEALDB.recibidas()).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM receta WHERE origen = 'THEMEALDB'", Integer.class))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void elCatalogoDeTheMealDbSeImportaPorLetrasYSePublicanLasRecetasCalculadas() {
+        // a y b sin recetas; c con una receta de ingredientes del catálogo y otra que no se puede calcular
+        MEALDB.encolar(Respuesta.json(recurso("integracion/mealdb-vacio.json")),
+                Respuesta.json(recurso("integracion/mealdb-vacio.json")),
+                Respuesta.json(recurso("integracion/mealdb-letra-c.json")));
+        for (int i = 0; i < 23; i++) {
+            MEALDB.encolar(Respuesta.json(recurso("integracion/mealdb-vacio.json")));
+        }
+
+        // Sin esperar de verdad al cupo de TheMealDB (30/min): se reinicia el limitador
+        catalogoRecetas.usarEspera(segundos -> limitador.reiniciarTodo());
+        assertThat(catalogoRecetas.importarTheMealDb()).isEqualTo(2);
+
+        // Ingredientes en inglés emparejados por el diccionario (sin USDA): calculada y publicada
+        assertThat(jdbc.queryForObject(
+                "SELECT estado_nutricional FROM receta WHERE referencia_externa = '99001'", String.class))
+                .isIn("COMPLETO", "APROXIMADO");
+        assertThat(jdbc.queryForObject("SELECT publicada FROM receta WHERE referencia_externa = '99001'",
+                Boolean.class)).isTrue();
+        // Couscous y harissa no tienen equivalente: INCOMPLETO y sin publicar
+        assertThat(jdbc.queryForObject("SELECT publicada FROM receta WHERE referencia_externa = '52850'",
+                Boolean.class)).isFalse();
+        assertThat(MEALDB.recibidas()).hasSize(26);
+        assertThat(MEALDB.recibidas().get(2).parametro("f")).isEqualTo("c");
+
+        // Una segunda pasada no vuelve a importar las que ya están
+        for (int i = 0; i < 26; i++) {
+            MEALDB.encolar(Respuesta.json(i == 2 ? recurso("integracion/mealdb-letra-c.json")
+                    : recurso("integracion/mealdb-vacio.json")));
+        }
+        assertThat(catalogoRecetas.importarTheMealDb()).isZero();
     }
 
     @Test

@@ -197,6 +197,56 @@ class EdicionMenuTest extends IntegracionBase {
     }
 
     @Test
+    void regenerarUnaComidaSoloCambiaEsaYBuscaOtraReceta() throws Exception {
+        MenuSemanal menu = menuDeHoy(EstadoMenu.ACTIVO);
+        UUID desayunoId = comida(menu, TipoComida.DESAYUNO);
+        UUID comidaId = comida(menu, TipoComida.COMIDA);
+        UUID cenaId = comida(menu, TipoComida.CENA);
+        String antes = cuerpo(mockMvc.perform(con(get(ruta(menu)))).andExpect(status().isOk()));
+        String recetaCenaAntes = JsonPath.read(unica(antes, cenaId), "$.receta.id");
+        String recetaComidaAntes = JsonPath.read(unica(antes, comidaId), "$.receta.id");
+
+        String json = cuerpo(mockMvc.perform(con(post(ruta(menu) + "/regenerar").param("comidaId", cenaId.toString())))
+                .andExpect(status().isOk()));
+
+        List<String> ids = JsonPath.read(json, "$.dias[0].comidas[*].id");
+        // Misma comida (mismo id), con otra receta; el resto del día no cambia
+        assertThat(ids).containsExactlyInAnyOrder(desayunoId.toString(), comidaId.toString(), cenaId.toString());
+        assertThat(JsonPath.<String>read(unica(json, cenaId), "$.receta.id")).isNotEqualTo(recetaCenaAntes);
+        assertThat(JsonPath.<String>read(unica(json, comidaId), "$.receta.id")).isEqualTo(recetaComidaAntes);
+    }
+
+    @Test
+    void regenerarUnaComidaConsumidaDevuelve409YUnaFechaFueraDelMenu400() throws Exception {
+        MenuSemanal menu = menuDeHoy(EstadoMenu.ACTIVO);
+        UUID desayunoId = comida(menu, TipoComida.DESAYUNO);
+        mockMvc.perform(con(post(ruta(menu) + "/comidas/" + desayunoId + "/registrar")))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(con(post(ruta(menu) + "/regenerar").param("comidaId", desayunoId.toString())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("COMIDA_CONSUMIDA"));
+        mockMvc.perform(con(post(ruta(menu) + "/regenerar").param("fecha", HOY.minusDays(30).toString())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void regenerarUnDiaConservaLasBloqueadas() throws Exception {
+        MenuSemanal menu = menuDeHoy(EstadoMenu.ACTIVO);
+        UUID comidaId = comida(menu, TipoComida.COMIDA);
+        UUID cenaId = comida(menu, TipoComida.CENA);
+        mockMvc.perform(con(put(ruta(menu) + "/comidas/" + comidaId)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bloqueada\": true}"))
+                .andExpect(status().isOk());
+
+        String json = cuerpo(mockMvc.perform(con(post(ruta(menu) + "/regenerar").param("fecha", HOY.toString())))
+                .andExpect(status().isOk()));
+
+        List<String> ids = JsonPath.read(json, "$.dias[0].comidas[*].id");
+        assertThat(ids).contains(comidaId.toString()).doesNotContain(cenaId.toString());
+    }
+
+    @Test
     void registrarCreaUnaComidaDeOrigenPlanConLaRecetaPorLasRacionesYNoSePuedeRepetir() throws Exception {
         MenuSemanal menu = menuDeHoy(EstadoMenu.ACTIVO);
         UUID comidaId = comida(menu, TipoComida.COMIDA);

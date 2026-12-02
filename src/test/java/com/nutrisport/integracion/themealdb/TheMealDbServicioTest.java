@@ -215,7 +215,7 @@ class TheMealDbServicioTest {
         IntegracionProperties propiedades = new IntegracionProperties(null,
                 new IntegracionProperties.Proveedor(servidor.url() + RUTA_BASE + "/", null, null, null, null, clave,
                         1000, 300),
-                null);
+                null, null);
         return new TheMealDbServicio(RestClient.builder(), propiedades, limitador, estado, Clock.systemUTC(),
                 Duration.ZERO);
     }

@@ -297,7 +297,7 @@ class OpenFoodFactsServicioTest {
         IntegracionProperties propiedades = new IntegracionProperties(
                 new IntegracionProperties.Proveedor(servidor.url(), servidor.url(), userAgent, "off", "off", null,
                         1000, TIMEOUT_LECTURA_MS),
-                null, null);
+                null, null, null);
         return new OpenFoodFactsServicio(RestClient.builder(), propiedades, limitador, estado, reloj, Duration.ZERO);
     }
 }

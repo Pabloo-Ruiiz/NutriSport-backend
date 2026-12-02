@@ -37,7 +37,9 @@ public class LimitadorProveedor {
         /** Límite no publicado: margen prudente. Compartido por todas las operaciones. */
         THEMEALDB(ProveedorExterno.THEMEALDB, null, 30, 5, Duration.ofMinutes(1)),
         /** 900/h sostenido + 100 de ráfaga = 1000/h, el límite oficial por clave. Compartido por todas las operaciones. */
-        USDA(ProveedorExterno.USDA, null, 900, 100, Duration.ofHours(1));
+        USDA(ProveedorExterno.USDA, null, 900, 100, Duration.ofHours(1)),
+        /** 180/h sostenido + 20 de ráfaga = 200/h, el límite oficial por clave. */
+        PEXELS(ProveedorExterno.PEXELS, null, 180, 20, Duration.ofHours(1));
 
         private final ProveedorExterno proveedor;
         /** Nulo: el límite vale para todas las operaciones del proveedor. */

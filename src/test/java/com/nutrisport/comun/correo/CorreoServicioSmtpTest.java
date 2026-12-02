@@ -5,77 +5,144 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import java.util.List;
+import java.util.Properties;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
+import jakarta.mail.Session;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
+
+/**
+ * Correos de la cuenta en HTML con la marca: contenido, plantilla y envío (sin red: el SMTP y la API
+ * de Gmail son mocks).
+ */
 @ExtendWith(OutputCaptureExtension.class)
 class CorreoServicioSmtpTest {
 
     private static final String TOKEN = "TokenSecretoDePrueba_abc123";
+    private static final String FRONTEND = "http://localhost:4200/";
 
     private final JavaMailSender mailSender = mock(JavaMailSender.class);
-    private final CorreoServicioSmtp servicio = new CorreoServicioSmtp(mailSender, "http://localhost:4200/");
+    @SuppressWarnings("unchecked")
+    private final ObjectProvider<JavaMailSender> proveedor = mock(ObjectProvider.class);
+    private final GmailApiClient gmail = mock(GmailApiClient.class);
+    private final PlantillaCorreo plantilla = new PlantillaCorreo();
 
-    @Test
-    void verificacionLlevaElTokenEnElFragmento() {
-        servicio.enviarVerificacion("ana@ejemplo.com", "Ana", TOKEN);
+    @BeforeEach
+    void preparar() {
+        when(proveedor.getIfAvailable()).thenReturn(mailSender);
+        when(mailSender.createMimeMessage()).thenAnswer(i -> new MimeMessage(Session.getInstance(new Properties())));
+        when(gmail.configurado()).thenReturn(false);
+    }
 
-        SimpleMailMessage mensaje = mensajeEnviado();
-        assertThat(mensaje.getFrom()).isEqualTo("NutriSport AI <no-reply@nutrisport.local>");
-        assertThat(mensaje.getTo()).containsExactly("ana@ejemplo.com");
-        assertThat(mensaje.getSubject()).isEqualTo("Verifica tu email en NutriSport AI");
-        assertThat(mensaje.getText())
-                .startsWith("Hola, Ana:")
-                .contains("http://localhost:4200/verificar-email#token=" + TOKEN)
-                .contains("24 horas")
-                .doesNotContain("?token=");
+    /** Con SMTP (MAIL_HOST definido) y remitente vacío: se envía como la cuenta autenticada. */
+    private CorreoServicioSmtp servicio() {
+        return new CorreoServicioSmtp(proveedor, gmail, plantilla, "smtp.gmail.com", "", "cuenta@gmail.com", FRONTEND,
+                false);
     }
 
     @Test
-    void recuperacionYCambioDeEmailApuntanASusPantallas() {
-        servicio.enviarRecuperacion("ana@ejemplo.com", "Ana", TOKEN);
-        assertThat(mensajeEnviado().getText())
-                .contains("http://localhost:4200/restablecer-password#token=" + TOKEN)
-                .contains("30 minutos");
+    void verificacionSeEnviaEnHtmlConElRemitenteDeLaCuenta() throws Exception {
+        servicio().enviarVerificacion("ana@gmail.com", "Ana", TOKEN);
 
-        JavaMailSender otroSender = mock(JavaMailSender.class);
-        new CorreoServicioSmtp(otroSender, "http://localhost:4200")
-                .enviarCambioEmail("nuevo@ejemplo.com", "Ana", TOKEN);
-        ArgumentCaptor<SimpleMailMessage> captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(otroSender).send(captor.capture());
-        assertThat(captor.getValue().getTo()).containsExactly("nuevo@ejemplo.com");
-        assertThat(captor.getValue().getText()).contains("http://localhost:4200/verificar-email#token=" + TOKEN);
+        MimeMessage mensaje = mensajeEnviado();
+        InternetAddress remitente = (InternetAddress) mensaje.getFrom()[0];
+        assertThat(remitente.getAddress()).isEqualTo("cuenta@gmail.com");
+        assertThat(remitente.getPersonal()).isEqualTo("NutriSport AI");
+        assertThat(mensaje.getAllRecipients()).extracting(Object::toString).containsExactly("ana@gmail.com");
+        assertThat(mensaje.getSubject()).isEqualTo("Confirma tu email para activar tu cuenta de NutriSport AI");
+        // Texto plano + HTML + las dos imágenes incrustadas (cabecera e isotipo)
+        assertThat(mensaje.getContent()).isInstanceOf(jakarta.mail.internet.MimeMultipart.class);
+    }
+
+    @Test
+    void elTokenVaEnElFragmentoYCadaCorreoApuntaASuPantalla() {
+        CorreoServicioSmtp s = servicio();
+        assertThat(s.verificacion("Ana", TOKEN).enlace())
+                .isEqualTo("http://localhost:4200/verificar-email#token=" + TOKEN)
+                .doesNotContain("?token=");
+        assertThat(s.recuperacion("Ana", TOKEN).enlace())
+                .isEqualTo("http://localhost:4200/restablecer-password#token=" + TOKEN);
+        assertThat(s.recuperacion("Ana", TOKEN).detalle()).contains("30 minutos");
+        assertThat(s.cambioEmail("Ana", TOKEN).enlace())
+                .isEqualTo("http://localhost:4200/verificar-email#token=" + TOKEN);
+        assertThat(s.verificacion("Ana", TOKEN).detalle()).contains("24 horas");
     }
 
     @Test
     void avisoDeCuentaExistenteNoLlevaToken() {
-        servicio.enviarAvisoCuentaExistente("ana@ejemplo.com");
-
-        assertThat(mensajeEnviado().getText()).contains("ya tienes una").doesNotContain("token");
+        ContenidoCorreo aviso = servicio().avisoCuentaExistente();
+        assertThat(aviso.enlace()).isEqualTo("http://localhost:4200/login");
+        assertThat(plantilla.html(aviso)).contains("Ya tienes una cuenta").doesNotContain("token");
     }
 
     @Test
-    void unFalloDeEnvioNoSePropagaNiRegistraElToken(CapturedOutput salida) {
-        doThrow(new MailSendException("Fallo SMTP con " + TOKEN)).when(mailSender).send(any(SimpleMailMessage.class));
+    void cadaCorreoRellenaTodosLosHuecosConElLogoYElBoton() {
+        CorreoServicioSmtp s = servicio();
+        for (ContenidoCorreo c : List.of(
+                s.verificacion("Ana", TOKEN),
+                s.recuperacion("Ana", TOKEN),
+                s.cambioEmail("Ana", TOKEN),
+                s.avisoCuentaExistente())) {
+            String html = plantilla.html(c);
+            assertThat(html).doesNotContain("{{").contains("cid:cabecera", "cid:isotipo", c.titulo(), c.boton());
+            assertThat(c.textoPlano()).startsWith(c.saludo()).contains(c.enlace());
+        }
+    }
 
-        assertThatCode(() -> servicio.enviarRecuperacion("ana@ejemplo.com", "Ana", TOKEN)).doesNotThrowAnyException();
+    @Test
+    void elNombreSeEscapaYNoPuedeInyectarHtmlNiHuecos() {
+        String html = plantilla.html(servicio().verificacion("<b>Eva</b> {{enlace}}", TOKEN));
+        assertThat(html).contains("Hola, &lt;b&gt;Eva&lt;/b&gt; {{enlace}}:").doesNotContain("<b>Eva</b>");
+        assertThat(servicio().verificacion("  ", TOKEN).saludo()).isEqualTo("Hola:");
+    }
+
+    @Test
+    void unFalloDeEnvioNoSePropagaNiRegistraElTokenNiElDestinatario(CapturedOutput salida) {
+        doThrow(new MailSendException("Fallo SMTP con " + TOKEN)).when(mailSender).send(any(MimeMessage.class));
+
+        assertThatCode(() -> servicio().enviarRecuperacion("ana@gmail.com", "Ana", TOKEN)).doesNotThrowAnyException();
 
         assertThat(salida.getAll())
                 .contains("No se pudo enviar el correo de recuperación de contraseña")
                 .doesNotContain(TOKEN)
-                .doesNotContain("ana@ejemplo.com");
+                .doesNotContain("ana@gmail.com");
     }
 
-    private SimpleMailMessage mensajeEnviado() {
-        ArgumentCaptor<SimpleMailMessage> captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
+    @Test
+    void conLaApiDeGmailNoUsaElSmtp() throws Exception {
+        when(gmail.configurado()).thenReturn(true);
+        servicio().enviarVerificacion("ana@gmail.com", "Ana", TOKEN);
+        verify(gmail).enviar(any(MimeMessage.class));
+        verify(mailSender, never()).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void sinSmtpNiApiDeGmailNoIntentaEnviar() {
+        CorreoServicioSmtp sinConfigurar =
+                new CorreoServicioSmtp(proveedor, gmail, plantilla, "", "", "", FRONTEND, false);
+        assertThatCode(() -> sinConfigurar.enviarVerificacion("ana@gmail.com", "Ana", TOKEN))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(mailSender);
+    }
+
+    private MimeMessage mensajeEnviado() {
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender).send(captor.capture());
         return captor.getValue();
     }

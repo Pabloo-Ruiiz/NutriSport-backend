@@ -83,6 +83,21 @@ public class AlimentoServicio {
                 alimentoMapper::aResumen);
     }
 
+    /**
+     * Los alimentos privados activos del usuario, del más reciente al más antiguo. La página admite
+     * como mucho 50 elementos y el orden es siempre por fecha de creación (se ignora el {@code sort}).
+     */
+    @Transactional(readOnly = true)
+    public PaginaResponse<AlimentoResumenResponse> propios(Pageable paginacion) {
+        if (paginacion.getPageSize() > TAMANO_MAXIMO_PAGINA) {
+            throw new PeticionInvalidaException(DATOS_NO_VALIDOS, List.of(new ErrorCampo("size",
+                    "El tamaño de página no puede superar " + TAMANO_MAXIMO_PAGINA)));
+        }
+        Pageable sinOrden = PageRequest.of(paginacion.getPageNumber(), paginacion.getPageSize());
+        return PaginaResponse.de(alimentoRepositorio.propios(seguridadUtils.usuarioActualId(), sinOrden),
+                alimentoMapper::aResumen);
+    }
+
     /** Los 20 últimos alimentos distintos que el usuario ha registrado en sus comidas, el más reciente primero. */
     @Transactional(readOnly = true)
     public List<AlimentoResumenResponse> recientes() {

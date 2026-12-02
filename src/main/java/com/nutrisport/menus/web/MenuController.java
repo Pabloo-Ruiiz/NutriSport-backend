@@ -293,13 +293,21 @@ public class MenuController {
     @PostMapping("/{id}/regenerar")
     @Operation(summary = "Regenerar el menú",
             description = "Vuelve a elegir con el motor de reglas las comidas no bloqueadas ni consumidas; las "
-                    + "bloqueadas y las consumidas se conservan y su energía se descuenta del objetivo de su día. 422 "
+                    + "bloqueadas y las consumidas se conservan y su energía se descuenta del objetivo de su día. Con "
+                    + "fecha, solo ese día; con comidaId, solo esa comida (aunque esté bloqueada; busca otra receta). "
+                    + "400 si la fecha no está en el menú; 409 COMIDA_CONSUMIDA si la comida ya está consumida; 422 "
                     + "PERFIL_REQUERIDO sin perfil; 422 SIN_RECETAS_COMPATIBLES si ninguna receta encaja.")
     @ApiResponse(responseCode = "200", description = "Menú regenerado")
+    @ApiResponse(responseCode = "400", ref = RespuestasApi.VALIDACION)
     @ApiResponse(responseCode = "404", ref = RespuestasApi.NO_ENCONTRADO)
+    @ApiResponse(responseCode = "409", ref = RespuestasApi.CONFLICTO)
     @ApiResponse(responseCode = "422", ref = RespuestasApi.REGLA_NEGOCIO)
-    public MenuResponse regenerar(@PathVariable UUID id) {
-        return edicionMenuServicio.regenerar(id);
+    public MenuResponse regenerar(@PathVariable UUID id,
+            @Parameter(description = "Solo este día del menú (AAAA-MM-DD)", example = "2026-11-30")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
+            @Parameter(description = "Solo esta comida del menú")
+            @RequestParam(required = false) UUID comidaId) {
+        return edicionMenuServicio.regenerar(id, fecha, comidaId);
     }
 
     @PostMapping("/{id}/duplicar")

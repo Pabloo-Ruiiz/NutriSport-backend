@@ -40,6 +40,8 @@ public class MapeoIngredientesServicio {
 
     /** Por debajo, el emparejamiento automático queda pendiente de revisión y no se usa. */
     public static final BigDecimal UMBRAL_CONFIANZA = new BigDecimal("0.60");
+    /** Confianza de un emparejamiento por el diccionario inglés → castellano ({@link TraduccionIngredientes}). */
+    static final BigDecimal CONFIANZA_DICCIONARIO = new BigDecimal("0.95");
     /** Con una coincidencia así en el catálogo no se consulta USDA (ahorra cupo). */
     static final BigDecimal CONFIANZA_SUFICIENTE_CATALOGO = new BigDecimal("0.90");
     static final int CANDIDATOS_CATALOGO = 5;
@@ -88,7 +90,22 @@ public class MapeoIngredientesServicio {
         }
         Optional<MapeoIngrediente> existente = lectura.execute(estado -> mapeoRepositorio.findByNombreNormalizado(clave));
         if (existente.isPresent()) {
-            return utilizable(existente.get());
+            Optional<Alimento> usable = utilizable(existente.get());
+            boolean decidido = existente.get().getMetodo() == MetodoMapeo.MANUAL || existente.get().isRevisado();
+            if (usable.isPresent() || decidido) {
+                return usable;
+            }
+            // Pendiente automático (p. ej. de antes del diccionario): si el diccionario lo resuelve, se corrige
+            Optional<Alimento> traducido = porTraduccion(nombreOriginal);
+            traducido.ifPresent(alimento -> actualizar(existente.get().getId(), alimento));
+            return traducido;
+        }
+
+        // Ingredientes en inglés (TheMealDB) con equivalente directo en el catálogo, sin depender de USDA
+        Optional<Alimento> traducido = porTraduccion(nombreOriginal);
+        if (traducido.isPresent()) {
+            guardar(clave, traducido.get(), CONFIANZA_DICCIONARIO);
+            return traducido;
         }
 
         Candidato mejor = mejorDelCatalogo(nombreOriginal);
@@ -187,6 +204,27 @@ public class MapeoIngredientesServicio {
         } catch (ReglaNegocioException e) {
             return null;
         }
+    }
+
+    /** El alimento del catálogo de la traducción del ingrediente ({@link TraduccionIngredientes}), si existe. */
+    private Optional<Alimento> porTraduccion(String nombreOriginal) {
+        for (String nombre : TraduccionIngredientes.traducir(nombreOriginal)) {
+            String normalizado = TextoNormalizado.normalizar(nombre);
+            Optional<Alimento> alimento = lectura.execute(estado -> alimentoRepositorio
+                    .porNombreVisible(normalizado, null).stream().findFirst());
+            if (alimento.isPresent()) {
+                return alimento;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Corrige un emparejamiento automático pendiente con el alimento del diccionario. */
+    private void actualizar(UUID mapeoId, Alimento alimento) {
+        escritura.executeWithoutResult(estado -> mapeoRepositorio.findById(mapeoId).ifPresent(mapeo -> {
+            mapeo.setAlimento(alimentoRepositorio.getReferenceById(alimento.getId()));
+            mapeo.setConfianza(CONFIANZA_DICCIONARIO);
+        }));
     }
 
     /** Guarda el emparejamiento; si otra petición lo ha guardado a la vez (UNIQUE), se queda con el suyo. */
