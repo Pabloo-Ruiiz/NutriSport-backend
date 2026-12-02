@@ -20,6 +20,7 @@ import java.util.UUID;
  * @param alergenos           alérgenos que contiene (constantes de Alergeno), derivados de los ingredientes
  * @param alergenosVerificados {@code true} solo si todos los ingredientes tienen alérgenos revisados
  * @param compatible          si encaja con las restricciones estrictas del usuario
+ * @param creditoImagen       autoría de la foto si viene de un banco de fotos; nula si no
  * @param fuente              procedencia y atribución; nula en las recetas propias
  */
 public record RecetaResponse(
@@ -31,6 +32,7 @@ public record RecetaResponse(
         String categoria,
         String area,
         String imagenUrl,
+        CreditoImagen creditoImagen,
         int raciones,
         boolean racionesSupuestas,
         Short tiempoPreparacionMin,

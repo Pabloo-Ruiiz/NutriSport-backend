@@ -41,6 +41,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -76,6 +77,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class GeneradorMenuServicio {
 
     static final String PLANTILLA_EXPLICACION = "explicacion-menu";
+    /** Modelo del adaptador de IA simulado (desarrollo y tests). */
+    static final String MODELO_SIMULADO = "simulado";
     static final int DIAS_SEMANA = 7;
     /** Días anteriores en los que una receta ya usada penaliza (+25). */
     static final int DIAS_VARIEDAD = 2;
@@ -173,6 +176,7 @@ public class GeneradorMenuServicio {
         Set<LocalDate> diasEntreno = menuServicio.diasDeEntreno(usuarioId, peticion.fechaInicio(), fin);
         List<DiaGenerado> dias = new ArrayList<>();
         List<Set<UUID>> usadasPorDia = new ArrayList<>();
+        Map<UUID, Integer> usosEnMenu = new HashMap<>();
         BigDecimal kcalObjetivo = BigDecimal.ZERO;
         BigDecimal kcalPlanificado = BigDecimal.ZERO;
         int diasConAviso = 0;
@@ -183,7 +187,8 @@ public class GeneradorMenuServicio {
                     .forEach(recientes::addAll);
 
             MotorRecomendacion.ResultadoDia resultado = motor.generarDia(contexto, objetivo.total(),
-                    diasEntreno.contains(fecha), candidatas, recientes, List.of());
+                    diasEntreno.contains(fecha), candidatas, recientes, usosEnMenu, List.of());
+            resultado.selecciones().forEach(sel -> usosEnMenu.merge(sel.receta().getId(), 1, Integer::sum));
 
             List<Comida> comidas = resultado.selecciones().stream()
                     .map(s -> new Comida(s.tipoComida(), s.receta().getId(), s.raciones()))
@@ -296,6 +301,10 @@ public class GeneradorMenuServicio {
             ResultadoIa<String> resultado = generacionTexto.generar(PLANTILLA_EXPLICACION, datos);
             usoIaServicio.registrar(usuarioId, FuncionIa.TEXTO, resultado, milisegundosDesde(inicio), true);
             String texto = resultado.contenido() == null ? "" : resultado.contenido().strip();
+            // Sin proveedor real (modo simulado) la "respuesta" es un volcado técnico: se usa la de plantilla
+            if (MODELO_SIMULADO.equals(resultado.modelo()) || texto.startsWith("[")) {
+                return explicacionDePlantilla(datos);
+            }
             if (!texto.isEmpty()) {
                 return texto.length() <= LONGITUD_MAXIMA_EXPLICACION ? texto
                         : texto.substring(0, LONGITUD_MAXIMA_EXPLICACION);
@@ -312,33 +321,58 @@ public class GeneradorMenuServicio {
         return explicacionDePlantilla(datos);
     }
 
-    /** Explicación sin IA con los mismos datos. */
+    /** Explicación sin IA con los mismos datos: frases cortas y claras, solo con cifras ya calculadas. */
     static String explicacionDePlantilla(Map<String, Object> datos) {
+        boolean unDia = Integer.valueOf(1).equals(datos.get("dias"));
         StringBuilder texto = new StringBuilder();
         texto.append("Menú ").append(datos.get("tipo")).append(" de ").append(datos.get("dias"))
-                .append(Integer.valueOf(1).equals(datos.get("dias")) ? " día" : " días")
-                .append(" ajustado a un objetivo medio de ").append(datos.get("objetivoMedioKcal"))
-                .append(" kcal al día: la energía planificada media es de ").append(datos.get("mediaKcal"))
-                .append(" kcal (").append(datos.get("ajustePorcentaje")).append(" % del objetivo). ");
+                .append(unDia ? " día" : " días")
+                .append(" pensado para tu objetivo de ").append(datos.get("objetivoMedioKcal"))
+                .append(" kcal al día: de media aporta ").append(datos.get("mediaKcal"))
+                .append(" kcal, el ").append(datos.get("ajustePorcentaje")).append(" % del objetivo. ");
         texto.append("ninguno".equals(datos.get("diasEntreno"))
-                ? "No hay entrenamientos planificados en estas fechas. "
-                : "Días de entreno: " + datos.get("diasEntreno") + ", con su gasto sumado al objetivo. ");
+                ? "No hay entrenamientos planificados en estas fechas, así que todos los días tienen el mismo "
+                        + "objetivo. "
+                : "Los días de entreno (" + datos.get("diasEntreno") + ") suben la energía para cubrir el gasto "
+                        + "del ejercicio. ");
         texto.append("ninguna".equals(datos.get("restricciones"))
-                ? "No tienes restricciones estrictas."
-                : "Respeta tus restricciones: " + datos.get("restricciones") + ".");
+                ? "No tienes restricciones estrictas, así que se ha elegido entre todas las recetas publicadas."
+                : "Solo incluye recetas compatibles con " + datos.get("restricciones") + ".");
         return texto.toString();
     }
 
-    /** La explicación con los avisos del motor al final (o solo los avisos si no hay explicación). */
-    private static String conAvisos(String explicacion, List<DiaGenerado> dias) {
-        List<String> avisos = dias.stream()
-                .flatMap(dia -> dia.avisos().stream().map(aviso -> "- " + dia.fecha().format(FECHA) + ": " + aviso))
-                .toList();
-        if (avisos.isEmpty()) {
+    /**
+     * La explicación con los avisos del motor al final, bajo "Avisos:" (o solo los avisos si no hay explicación).
+     * Un mismo aviso de varios días sale una vez con sus días ("lunes, martes y miércoles" o "todos los días").
+     */
+    static String conAvisos(String explicacion, List<DiaGenerado> dias) {
+        Map<String, List<LocalDate>> porAviso = new LinkedHashMap<>();
+        for (DiaGenerado dia : dias) {
+            for (String aviso : dia.avisos()) {
+                porAviso.computeIfAbsent(aviso, clave -> new ArrayList<>()).add(dia.fecha());
+            }
+        }
+        if (porAviso.isEmpty()) {
             return explicacion;
         }
-        String lista = "Avisos:\n" + String.join("\n", avisos);
+        List<String> lineas = new ArrayList<>();
+        porAviso.forEach((aviso, fechas) -> lineas.add("- " + aviso + " (" + diasEnPalabras(fechas, dias.size()) + ")"));
+        String lista = "Avisos:\n" + String.join("\n", lineas);
         return explicacion == null ? lista : explicacion + "\n\n" + lista;
+    }
+
+    /** "todos los días", "el lunes" o "lunes, martes y jueves". */
+    private static String diasEnPalabras(List<LocalDate> fechas, int totalDias) {
+        if (fechas.size() == totalDias && totalDias > 1) {
+            return "todos los días";
+        }
+        List<String> nombres = fechas.stream()
+                .map(fecha -> fecha.getDayOfWeek().getDisplayName(TextStyle.FULL, ES))
+                .toList();
+        if (nombres.size() == 1) {
+            return "el " + nombres.get(0);
+        }
+        return String.join(", ", nombres.subList(0, nombres.size() - 1)) + " y " + nombres.get(nombres.size() - 1);
     }
 
     /** Restricciones en palabras ("alergia a gluten, dieta vegana…") o "ninguna". */

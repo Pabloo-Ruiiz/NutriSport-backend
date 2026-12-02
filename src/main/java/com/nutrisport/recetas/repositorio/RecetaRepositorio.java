@@ -21,6 +21,27 @@ public interface RecetaRepositorio extends JpaRepository<Receta, UUID> {
     Optional<Receta> findByOrigenAndReferenciaExterna(OrigenReceta origen, String referenciaExterna);
 
     /**
+     * Recetas de TheMealDB por recalcular: las INCOMPLETO (las más antiguas primero). Las ya calculadas no se tocan,
+     * así una que un administrador haya despublicado no vuelve a publicarse sola.
+     */
+    @Query("""
+            select r.id from Receta r
+             where r.origen = com.nutrisport.recetas.entidad.OrigenReceta.THEMEALDB
+               and r.estadoNutricional = com.nutrisport.recetas.entidad.EstadoNutricional.INCOMPLETO
+             order by r.creadoEn, r.id
+            """)
+    List<UUID> theMealDbPorRecalcular(org.springframework.data.domain.Pageable pagina);
+
+    /** Recetas con esa visibilidad, sin imagen y sin foto buscada aún (las más antiguas primero). */
+    @Query("""
+            select r from Receta r
+             where r.imagenUrl is null and r.imagenBuscada = false and r.visibilidad = :visibilidad
+             order by r.creadoEn, r.id
+            """)
+    List<Receta> sinFotoPorBuscar(@Param("visibilidad") com.nutrisport.catalogo.entidad.Visibilidad visibilidad,
+            org.springframework.data.domain.Pageable pagina);
+
+    /**
      * Candidatas para el generador de menús (§4.5): publicadas, públicas o propias del usuario y con cálculo
      * COMPLETO o APROXIMADO, con sus ingredientes y alimentos (para comprobar las restricciones). El resto del filtro
      * duro lo aplica el motor.

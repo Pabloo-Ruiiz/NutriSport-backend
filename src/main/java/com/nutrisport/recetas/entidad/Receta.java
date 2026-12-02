@@ -76,6 +76,25 @@ public class Receta extends EntidadBase {
     @Column(name = "imagen_url", length = 300)
     private String imagenUrl;
 
+    /** Autoría de la foto cuando viene de un banco de fotos (Pexels); nula en las demás. */
+    @Column(name = "imagen_autor", length = 120)
+    private String imagenAutor;
+
+    @Column(name = "imagen_autor_url", length = 300)
+    private String imagenAutorUrl;
+
+    /** PEXELS si la foto viene del banco de fotos. */
+    @Column(name = "imagen_fuente", length = 20)
+    private String imagenFuente;
+
+    /** Página de la foto en el banco de fotos. */
+    @Column(name = "imagen_fuente_url", length = 300)
+    private String imagenFuenteUrl;
+
+    /** Ya se buscó una foto para la receta (con o sin resultado): no se vuelve a buscar. */
+    @Column(name = "imagen_buscada", nullable = false)
+    private boolean imagenBuscada;
+
     @Column(name = "raciones", nullable = false)
     private short raciones = RACIONES_POR_DEFECTO;
 
@@ -281,6 +300,39 @@ public class Receta extends EntidadBase {
 
     public void setImagenUrl(String imagenUrl) {
         this.imagenUrl = imagenUrl;
+    }
+
+    public String getImagenAutor() {
+        return imagenAutor;
+    }
+
+    public String getImagenAutorUrl() {
+        return imagenAutorUrl;
+    }
+
+    public String getImagenFuente() {
+        return imagenFuente;
+    }
+
+    public String getImagenFuenteUrl() {
+        return imagenFuenteUrl;
+    }
+
+    /** Foto de un banco de fotos con su autoría (todo nulo para quitarla). */
+    public void setImagenConCredito(String url, String autor, String autorUrl, String fuente, String fuenteUrl) {
+        this.imagenUrl = url;
+        this.imagenAutor = autor;
+        this.imagenAutorUrl = autorUrl;
+        this.imagenFuente = fuente;
+        this.imagenFuenteUrl = fuenteUrl;
+    }
+
+    public boolean isImagenBuscada() {
+        return imagenBuscada;
+    }
+
+    public void setImagenBuscada(boolean imagenBuscada) {
+        this.imagenBuscada = imagenBuscada;
     }
 
     public short getRaciones() {

@@ -63,7 +63,20 @@ public class AlimentoController {
         return alimentoServicio.buscar(q, categoriaId, paginacion);
     }
 
-    // recientes y frecuentes se declaran antes de /{id}
+    // propios, recientes y frecuentes se declaran antes de /{id}
+    @GetMapping("/propios")
+    @PreAuthorize("hasRole('DEPORTISTA')")
+    @Operation(summary = "Mis alimentos",
+            description = "Tus alimentos privados activos, del creado más recientemente al más antiguo (se "
+                    + "ignora sort). size: máximo 50.")
+    @ApiResponse(responseCode = "200", description = "Página de tus alimentos")
+    @ApiResponse(responseCode = "400", ref = RespuestasApi.VALIDACION)
+    @ApiResponse(responseCode = "403", ref = RespuestasApi.SIN_PERMISO)
+    public PaginaResponse<AlimentoResumenResponse> propios(
+            @ParameterObject @PageableDefault(size = 20) Pageable paginacion) {
+        return alimentoServicio.propios(paginacion);
+    }
+
     @GetMapping("/recientes")
     @PreAuthorize("hasRole('DEPORTISTA')")
     @Operation(summary = "Alimentos usados recientemente",

@@ -47,6 +47,7 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -296,8 +297,40 @@ public class EdicionMenuServicio {
      *                               pasa el filtro duro
      */
     public MenuResponse regenerar(UUID menuId) {
+        return regenerar(menuId, null, null);
+    }
+
+    /**
+     * Como {@link #regenerar(UUID)}, pero limitado a un día o a una comida:
+     * <ul>
+     * <li>{@code soloFecha}: solo ese día del menú (sus comidas no bloqueadas ni consumidas). Los demás días no
+     * cambian, aunque cuentan para la variedad.</li>
+     * <li>{@code soloComidaId}: solo esa comida, aunque esté bloqueada (se pide expresamente; deja de estarlo). El
+     * resto del día se conserva y su energía se descuenta del objetivo; la receta actual puntúa peor, así que se
+     * busca otra. Tiene prioridad sobre {@code soloFecha}.</li>
+     * </ul>
+     *
+     * @throws PeticionInvalidaException 400 si {@code soloFecha} no está en el menú
+     * @throws ConflictoException        409 COMIDA_CONSUMIDA si la comida ya está consumida
+     * @throws ReglaNegocioException     422 PERFIL_REQUERIDO o SIN_RECETAS_COMPATIBLES (también si no hay ninguna
+     *                                   receta para la franja de la comida)
+     */
+    public MenuResponse regenerar(UUID menuId, LocalDate soloFecha, UUID soloComidaId) {
         UUID usuarioId = seguridadUtils.usuarioActualId();
         MenuSemanal menu = menuServicio.propio(menuId, usuarioId);
+        ComidaPlanificada sola = null;
+        if (soloComidaId != null) {
+            sola = comidaDe(menu, soloComidaId);
+            if (sola.isConsumida()) {
+                throw new ConflictoException("COMIDA_CONSUMIDA", "La comida ya está registrada como consumida");
+            }
+            soloFecha = sola.getFecha();
+        } else if (soloFecha != null
+                && (soloFecha.isBefore(menu.getFechaInicio()) || soloFecha.isAfter(menu.getFechaFin()))) {
+            throw new PeticionInvalidaException(DATOS_NO_VALIDOS,
+                    List.of(new ErrorCampo("fecha", "La fecha no está dentro del menú")));
+        }
+
         PerfilDeportivo perfil = generadorMenuServicio.perfilRequerido(usuarioId);
         List<Receta> candidatas = recetaRepositorio.candidatasParaMenu(usuarioId);
         ContextoGeneracion contexto = generadorMenuServicio.contexto(usuarioId, perfil, candidatas);
@@ -307,11 +340,27 @@ public class EdicionMenuServicio {
                 .collect(Collectors.groupingBy(ComidaPlanificada::getFecha));
 
         List<Set<UUID>> usadasPorDia = new ArrayList<>();
+        // Veces que cada receta está en el menú: los días que no se tocan cuentan desde el principio
+        Map<UUID, Integer> usosEnMenu = new HashMap<>();
+        for (ComidaPlanificada comida : menu.getComidas()) {
+            boolean seToca = soloFecha == null || soloFecha.equals(comida.getFecha());
+            if (!seToca) {
+                usosEnMenu.merge(comida.getReceta().getId(), 1, Integer::sum);
+            }
+        }
         for (LocalDate fecha = menu.getFechaInicio(); !fecha.isAfter(menu.getFechaFin()); fecha = fecha.plusDays(1)) {
             List<ComidaPlanificada> delDia = porDia.getOrDefault(fecha, List.of());
+            if (soloFecha != null && !soloFecha.equals(fecha)) {
+                // Día que no se toca: solo cuenta para la variedad de los siguientes.
+                usadasPorDia.add(delDia.stream().map(c -> c.getReceta().getId()).collect(Collectors.toSet()));
+                continue;
+            }
             List<SeleccionFranja> fijas = new ArrayList<>();
             for (ComidaPlanificada comida : delDia) {
-                if (comida.isBloqueada() || comida.isConsumida()) {
+                if (comida == sola) {
+                    continue;
+                }
+                if (sola != null || comida.isBloqueada() || comida.isConsumida()) {
                     fijas.add(new SeleccionFranja(comida.getTipoComida(), comida.getReceta(), comida.getRaciones(),
                             true));
                 } else {
@@ -321,18 +370,35 @@ public class EdicionMenuServicio {
             Set<UUID> recientes = new HashSet<>();
             usadasPorDia.subList(Math.max(0, usadasPorDia.size() - GeneradorMenuServicio.DIAS_VARIEDAD),
                     usadasPorDia.size()).forEach(recientes::addAll);
+            if (sola != null) {
+                recientes.add(sola.getReceta().getId());
+            }
             ObjetivoDiarioResponse objetivo = objetivoDiarioServicio.obtener(usuarioId, fecha);
 
             MotorRecomendacion.ResultadoDia resultado = motor.generarDia(contexto, objetivo.total(),
-                    diasEntreno.contains(fecha), candidatas, recientes, fijas);
+                    diasEntreno.contains(fecha), candidatas, recientes, usosEnMenu, fijas);
+            resultado.selecciones().forEach(sel -> usosEnMenu.merge(sel.receta().getId(), 1, Integer::sum));
 
-            for (SeleccionFranja seleccion : resultado.selecciones()) {
-                if (!seleccion.bloqueada()) {
-                    menu.anadirComida(new ComidaPlanificada(fecha, seleccion.tipoComida(), seleccion.receta(),
-                            seleccion.raciones()));
+            if (sola != null) {
+                TipoComida franja = sola.getTipoComida();
+                SeleccionFranja nueva = resultado.selecciones().stream()
+                        .filter(sel -> !sel.bloqueada() && sel.tipoComida() == franja)
+                        .findFirst()
+                        .orElseThrow(() -> new ReglaNegocioException("SIN_RECETAS_COMPATIBLES",
+                                "No hay otra receta que encaje en esta comida"));
+                sola.setReceta(nueva.receta());
+                sola.setRaciones(nueva.raciones());
+                sola.setBloqueada(false);
+            } else {
+                for (SeleccionFranja seleccion : resultado.selecciones()) {
+                    if (!seleccion.bloqueada()) {
+                        menu.anadirComida(new ComidaPlanificada(fecha, seleccion.tipoComida(), seleccion.receta(),
+                                seleccion.raciones()));
+                    }
                 }
             }
-            usadasPorDia.add(resultado.selecciones().stream().map(s -> s.receta().getId()).collect(Collectors.toSet()));
+            usadasPorDia.add(resultado.selecciones().stream().map(sel -> sel.receta().getId())
+                    .collect(Collectors.toSet()));
         }
         return menuServicio.respuesta(menuRepositorio.saveAndFlush(menu), usuarioId);
     }

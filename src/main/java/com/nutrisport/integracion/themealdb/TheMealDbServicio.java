@@ -87,6 +87,19 @@ public class TheMealDbServicio {
                 .toList();
     }
 
+    /** Recetas completas cuyo nombre empieza por la letra ({@code search.php?f=}), para importar el catálogo. */
+    public List<RecetaExternaDto> buscarPorLetra(char letra) {
+        if (!Character.isLetter(letra)) {
+            throw invalida("f", "Debe ser una letra");
+        }
+        String limpia = String.valueOf(Character.toLowerCase(letra));
+        return RespuestaMealDb.elementos(obtener(OperacionProveedor.BUSQUEDA, uri -> uri
+                .path("/search.php").queryParam("f", "{f}").build(limpia)), "meals").stream()
+                .map(RespuestaMealDb::aReceta)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
     /** Receta completa por su idMeal ({@code lookup.php?i=}); vacío si no existe. */
     public Optional<RecetaExternaDto> porId(String idMeal) {
         String limpio = idMeal == null ? "" : idMeal.strip();

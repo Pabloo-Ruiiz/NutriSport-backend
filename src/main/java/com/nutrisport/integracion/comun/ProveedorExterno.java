@@ -10,5 +10,7 @@ package com.nutrisport.integracion.comun;
 public enum ProveedorExterno {
     OPEN_FOOD_FACTS,
     THEMEALDB,
-    USDA
+    USDA,
+    /** Banco de fotos: fotos reales para las recetas públicas sin imagen. */
+    PEXELS
 }

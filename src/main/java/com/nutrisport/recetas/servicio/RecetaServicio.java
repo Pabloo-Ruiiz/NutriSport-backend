@@ -25,6 +25,7 @@ import com.nutrisport.recetas.dto.IngredienteCalculoResponse;
 import com.nutrisport.recetas.dto.NutricionRecetaResponse;
 import com.nutrisport.recetas.dto.IngredienteRecetaResponse;
 import com.nutrisport.recetas.dto.NutricionRacion;
+import com.nutrisport.recetas.dto.CreditoImagen;
 import com.nutrisport.recetas.dto.RecetaResponse;
 import com.nutrisport.recetas.dto.RecetaResumenResponse;
 import com.nutrisport.recetas.entidad.EstadoNutricional;
@@ -192,8 +193,45 @@ public class RecetaServicio {
             // Nutrientes, alérgenos y aptitudes a partir de los ingredientes (A3). Si USDA no responde, los
             // ingredientes sin emparejar quedan SIN_DATOS y la receta INCOMPLETO: se recalcula más tarde
             calculo.calcular(existente);
+            publicarSiCalculada(existente);
         }
         return detalle(existente, null);
+    }
+
+    /**
+     * Importa una receta de TheMealDB ya descargada (p. ej. de una búsqueda por letra), si no lo estaba, y la
+     * calcula; la publica si el cálculo es COMPLETO o APROXIMADO. Devuelve su id, o null si ya estaba.
+     */
+    public UUID importarExterna(RecetaExternaDto externa) {
+        if (externa == null || idImportada(externa.idMeal()) != null) {
+            return null;
+        }
+        UUID id;
+        try {
+            id = escritura.execute(estado -> recetaRepositorio.saveAndFlush(nuevaReceta(externa)).getId());
+        } catch (DataIntegrityViolationException e) {
+            return null;
+        }
+        calculo.calcular(id);
+        publicarSiCalculada(id);
+        return id;
+    }
+
+    /**
+     * Publica una receta de TheMealDB en cuanto tiene un cálculo utilizable (COMPLETO o APROXIMADO): así aparece en
+     * el catálogo y se puede añadir a comidas y menús. Las INCOMPLETO siguen sin publicar. No toca las propias ni
+     * las que un administrador haya despublicado a mano después de calcularlas (solo publica, nunca despublica).
+     */
+    public boolean publicarSiCalculada(UUID id) {
+        return Boolean.TRUE.equals(escritura.execute(estado -> recetaRepositorio.findById(id)
+                .filter(r -> r.getOrigen() == OrigenReceta.THEMEALDB && !r.isPublicada())
+                .filter(r -> r.getEstadoNutricional() == EstadoNutricional.COMPLETO
+                        || r.getEstadoNutricional() == EstadoNutricional.APROXIMADO)
+                .map(r -> {
+                    r.setPublicada(true);
+                    return true;
+                })
+                .orElse(false)));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -355,7 +393,7 @@ public class RecetaServicio {
 
     private static RecetaResumenResponse pendiente(RecetaResumenExternaDto externa) {
         return new RecetaResumenResponse(null, externa.idMeal(), OrigenReceta.THEMEALDB, externa.nombre(), null, null,
-                externa.imagenUrl(), null, PENDIENTE, false, false, false, fuenteTheMealDb(externa.idMeal()));
+                externa.imagenUrl(), null, null, PENDIENTE, false, false, false, fuenteTheMealDb(externa.idMeal()));
     }
 
     private UUID idImportada(String idMeal) {
@@ -435,6 +473,7 @@ public class RecetaServicio {
                 receta.getCategoria() == null ? null : receta.getCategoria().getNombre(),
                 receta.getArea(),
                 receta.getImagenUrl(),
+                credito(receta),
                 nutricion(receta),
                 receta.getEstadoNutricional().name(),
                 receta.isAlergenosVerificados(),
@@ -467,6 +506,7 @@ public class RecetaServicio {
                 receta.getCategoria() == null ? null : receta.getCategoria().getNombre(),
                 receta.getArea(),
                 receta.getImagenUrl(),
+                credito(receta),
                 raciones,
                 receta.isRacionesSupuestas(),
                 receta.getTiempoPreparacionMin(),
@@ -483,6 +523,16 @@ public class RecetaServicio {
                 CompatibilidadReceta.compatible(receta, restricciones),
                 favorita,
                 fuente(receta));
+    }
+
+    /** Autoría de la foto si viene de un banco de fotos; nula si no. */
+    private static CreditoImagen credito(Receta receta) {
+        if (receta.getImagenFuente() == null || receta.getImagenUrl() == null) {
+            return null;
+        }
+        String fuente = "PEXELS".equals(receta.getImagenFuente()) ? "Pexels" : receta.getImagenFuente();
+        return new CreditoImagen(receta.getImagenAutor(), receta.getImagenAutorUrl(), fuente,
+                receta.getImagenFuenteUrl());
     }
 
     /** Solo con cálculo COMPLETO o APROXIMADO. */

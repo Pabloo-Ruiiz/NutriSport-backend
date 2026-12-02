@@ -306,6 +306,54 @@ class MotorRecomendacionTest {
         assertThat(MotorRecomendacion.hayCandidatas(contexto(Set.of(), null), List.of())).isFalse();
     }
 
+    @Test
+    void unaFranjaSinRecetasPropiasUsaLasDeUnaParecidaYAvisa() {
+        // Sin recetas marcadas para la comida: valen las de la cena (y siguen cumpliendo las restricciones)
+        List<Receta> sinComida = recetas.stream().peek(r -> {
+            if (r.getFranjasAptas().contains("COMIDA")) {
+                r.setFranjasAptas(new ArrayList<>(List.of("CENA")));
+            }
+        }).toList();
+
+        ResultadoDia resultado = motor.generarDia(contexto(Set.of(), null), OBJETIVO, false, sinComida, Set.of(),
+                List.of());
+
+        assertThat(resultado.selecciones()).extracting(SeleccionFranja::tipoComida).contains(TipoComida.COMIDA);
+        assertThat(resultado.selecciones()).allSatisfy(s -> assertThat(compatibleSinGlutenYVegana(s.receta())).isTrue());
+        assertThat(resultado.avisos()).anyMatch(aviso -> aviso.contains("Para la comida")
+                && aviso.contains("otra parecida"));
+    }
+
+    @Test
+    void sinRecetasDentroDelTiempoMaximoEligeLaMasRapidaPeroNuncaUnaIncompatible() {
+        for (Receta receta : recetas) {
+            receta.setTiempoPreparacionMin((short) (receta.getFranjasAptas().contains("COMIDA") ? 30 + receta
+                    .getNombre().length() : 5));
+        }
+
+        ResultadoDia dia = motor.generarDia(contexto(Set.of(), 15), OBJETIVO, false, recetas, Set.of(), List.of());
+
+        assertThat(dia.selecciones()).extracting(SeleccionFranja::tipoComida)
+                .containsExactly(TipoComida.DESAYUNO, TipoComida.COMIDA, TipoComida.MERIENDA, TipoComida.CENA);
+        assertThat(dia.selecciones()).allSatisfy(s -> assertThat(compatibleSinGlutenYVegana(s.receta())).isTrue());
+        assertThat(dia.avisos()).anyMatch(aviso -> aviso.contains("se prepara en 15 min o menos"));
+    }
+
+    @Test
+    void conLosUsosDelMenuLaSemanaEsVariada() {
+        ContextoGeneracion contexto = contexto(Set.of(), null);
+        Map<UUID, Integer> usos = new java.util.HashMap<>();
+        List<UUID> comidas = new ArrayList<>();
+        for (int dia = 0; dia < 7; dia++) {
+            ResultadoDia resultado = motor.generarDia(contexto, OBJETIVO, false, recetas, Set.of(), usos, List.of());
+            resultado.selecciones().forEach(s -> usos.merge(s.receta().getId(), 1, Integer::sum));
+            resultado.selecciones().stream().filter(s -> s.tipoComida() == TipoComida.COMIDA)
+                    .forEach(s -> comidas.add(s.receta().getId()));
+        }
+        assertThat(new HashSet<>(comidas)).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(usos.values()).allSatisfy(veces -> assertThat(veces).isLessThanOrEqualTo(4));
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     /** 7 días seguidos como el generador: las recetas de los 2 días anteriores penalizan. */

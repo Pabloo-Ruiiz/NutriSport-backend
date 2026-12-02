@@ -64,6 +64,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class CalculoNutricionalServicio {
 
     static final BigDecimal UMBRAL_APROXIMADO = new BigDecimal("90");
+    /**
+     * Ingrediente sin emparejar que pesa esto o menos (especias y condimentos: hasta una cucharada): no cuenta para
+     * la completitud, como lo despreciable, aunque la receta ya no puede ser COMPLETO.
+     */
+    static final BigDecimal GRAMOS_MENORES = new BigDecimal("15");
+    /** Si hasta esta parte de los ingredientes no tiene gramos conocidos, la receta aún puede ser APROXIMADO. */
+    static final double PARTE_SIN_GRAMOS_TOLERADA = 0.25;
     private static final BigDecimal CIEN = new BigDecimal("100");
 
     /** Datos de un ingrediente antes del cálculo. */
@@ -190,9 +197,17 @@ public class CalculoNutricionalServicio {
         if (alimento == null) {
             return new Resultado(null, null, EstadoConversion.SIN_DATOS);
         }
+        Set<String> preferidas = switch (medida.unidad()) {
+            case "clove", "cloves" -> Set.of("diente");
+            case "slice", "slices" -> Set.of("rodaja", "loncha", "rebanada");
+            default -> Set.of("unidad");
+        };
         Optional<PorcionCasera> porcion = alimento.getPorciones().stream()
-                .filter(p -> p.nombre().toLowerCase(Locale.ROOT).startsWith("unidad"))
+                .filter(p -> preferidas.stream().anyMatch(n -> p.nombre().toLowerCase(Locale.ROOT).startsWith(n)))
                 .findFirst()
+                .or(() -> alimento.getPorciones().stream()
+                        .filter(p -> p.nombre().toLowerCase(Locale.ROOT).startsWith("unidad"))
+                        .findFirst())
                 .or(() -> porcionesUsda(alimento).stream()
                         .filter(p -> contieneAlguna(p.nombre(), Set.of("medium")))
                         .findFirst());
@@ -244,15 +259,16 @@ public class CalculoNutricionalServicio {
 
         BigDecimal masaConocida = BigDecimal.ZERO;
         BigDecimal masaResuelta = BigDecimal.ZERO;
-        boolean masaDesconocida = false;
+        int sinGramos = 0;
         boolean todoExacto = !relevantes.isEmpty();
         Nutrientes total = Nutrientes.CERO;
         for (RecetaIngrediente ingrediente : relevantes) {
             BigDecimal gramos = ingrediente.getCantidadGramos();
             boolean resuelto = gramos != null && ingrediente.getAlimento() != null;
+            boolean menor = !resuelto && gramos != null && gramos.compareTo(GRAMOS_MENORES) <= 0;
             if (gramos == null) {
-                masaDesconocida = true;
-            } else {
+                sinGramos++;
+            } else if (!menor) {
                 masaConocida = masaConocida.add(gramos);
             }
             if (resuelto) {
@@ -264,7 +280,10 @@ public class CalculoNutricionalServicio {
 
         int completitud = masaConocida.signum() == 0 ? 0
                 : masaResuelta.multiply(CIEN).divide(masaConocida, 0, RoundingMode.DOWN).intValue();
-        if (masaDesconocida) {
+        // Con demasiados ingredientes sin gramos no se puede afirmar el 90 %; con pocos (p. ej. "a gusto"), sí
+        boolean demasiadosSinGramos = sinGramos > 0
+                && (sinGramos > relevantes.size() * PARTE_SIN_GRAMOS_TOLERADA || masaConocida.signum() == 0);
+        if (demasiadosSinGramos) {
             completitud = Math.min(completitud, UMBRAL_APROXIMADO.intValue() - 1);
         }
         EstadoNutricional estado = todoExacto ? EstadoNutricional.COMPLETO

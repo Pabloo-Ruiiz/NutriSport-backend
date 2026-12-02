@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <meta name="supported-color-schemes" content="light" />
+  <title>{{titulo}}</title>
+  <style>
+    @media (max-width: 620px) {
+      .ns-contenedor { width: 100% !important; }
+      .ns-cuerpo { padding: 32px 24px !important; }
+      .ns-pie { padding: 24px !important; }
+      .ns-titulo { font-size: 24px !important; line-height: 32px !important; }
+      .ns-boton a { display: block !important; }
+    }
+  </style>
+</head>
+<body style="margin:0; padding:0; background-color:#eef4f0; -webkit-text-size-adjust:100%;">
+  <!-- Texto de vista previa en la bandeja de entrada (oculto en el cuerpo) -->
+  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#eef4f0;">
+    {{preencabezado}}
+  </div>
+
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#eef4f0;">
+    <tr>
+      <td align="center" style="padding:32px 12px;">
+
+        <table role="presentation" class="ns-contenedor" width="600" cellspacing="0" cellpadding="0" border="0"
+               style="width:600px; max-width:600px; background-color:#ffffff; border:1px solid #d3e6da; border-radius:20px; overflow:hidden; box-shadow:0 12px 32px rgba(10,29,19,0.10);">
+
+          <!-- Cabecera de marca: logotipo con el isotipo de fondo -->
+          <tr>
+            <td style="padding:0; line-height:0; font-size:0;">
+              <img src="cid:cabecera" width="600" alt="NutriSport AI · Nutrición y rendimiento deportivo"
+                   style="display:block; width:100%; max-width:600px; height:auto; border:0; outline:none; text-decoration:none; border-radius:20px 20px 0 0;" />
+            </td>
+          </tr>
+
+          <!-- Contenido -->
+          <tr>
+            <td class="ns-cuerpo" style="padding:40px 48px 36px; font-family:'Segoe UI', Helvetica, Arial, sans-serif; color:#344054;">
+
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="padding:6px 14px; background-color:#ecfdf3; border:1px solid #abefc6; border-radius:999px; font-size:12px; line-height:16px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#087a49;">
+                    {{etiqueta}}
+                  </td>
+                </tr>
+              </table>
+
+              <h1 class="ns-titulo" style="margin:20px 0 0; font-size:28px; line-height:36px; font-weight:800; letter-spacing:-0.4px; color:#0b2416;">
+                {{titulo}}
+              </h1>
+
+              <p style="margin:20px 0 0; font-size:16px; line-height:26px; color:#344054;">{{saludo}}</p>
+              <p style="margin:12px 0 0; font-size:16px; line-height:26px; color:#344054;">{{parrafo}}</p>
+
+              <!-- Botón principal -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:32px;">
+                <tr>
+                  <td align="center" class="ns-boton">
+                    <a href="{{enlace}}" target="_blank" rel="noopener"
+                       style="display:inline-block; padding:16px 40px; background-color:#087a49; background-image:linear-gradient(135deg,#0b9a5d,#087a49); border:1px solid #0b9a5d; border-radius:999px; font-size:16px; line-height:20px; font-weight:700; color:#ffffff; text-decoration:none; box-shadow:0 8px 20px rgba(8,122,73,0.28);">
+                      {{boton}}
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Información clave -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:32px;">
+                <tr>
+                  <td style="padding:16px 20px; background-color:#f3fbf6; border:1px solid #cdeedb; border-left:4px solid #0b9a5d; border-radius:12px; font-size:14px; line-height:22px; color:#1d3a2a;">
+                    {{detalle}}
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Enlace de respaldo -->
+              <p style="margin:28px 0 0; font-size:13px; line-height:20px; color:#667085;">
+                ¿El botón no funciona? Copia y pega este enlace en tu navegador:
+              </p>
+              <p style="margin:6px 0 0; font-size:13px; line-height:20px; word-break:break-all;">
+                <a href="{{enlace}}" target="_blank" rel="noopener" style="color:#087a49; text-decoration:underline;">{{enlace}}</a>
+              </p>
+
+              <!-- Nota de seguridad -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:32px;">
+                <tr>
+                  <td style="border-top:1px solid #e4efe8; padding-top:20px; font-size:13px; line-height:20px; color:#667085;">
+                    {{nota}}
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:24px 0 0; font-size:15px; line-height:22px; color:#344054;">
+                Un saludo,<br />
+                <strong style="color:#0b2416;">El equipo de NutriSport AI</strong>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Pie de marca: verde oscuro, no negro -->
+          <tr>
+            <td class="ns-pie" style="padding:28px 48px; background-color:#0a1d13; background-image:linear-gradient(135deg,#12301f,#0a1d13); font-family:'Segoe UI', Helvetica, Arial, sans-serif;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="48" valign="middle" style="padding-right:14px;">
+                    <img src="cid:isotipo" width="40" height="40" alt="" style="display:block; border:0; border-radius:10px;" />
+                  </td>
+                  <td valign="middle">
+                    <p style="margin:0; font-size:15px; line-height:20px; font-weight:800; color:#ffffff;">NutriSport AI</p>
+                    <p style="margin:2px 0 0; font-size:13px; line-height:18px; color:#a6f4c5;">Nutrición inteligente para deportistas</p>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:20px 0 0; padding-top:16px; border-top:1px solid rgba(166,244,197,0.18); font-size:12px; line-height:18px; color:#8fb8a3;">
+                {{motivo}} Es un correo automático: no respondas a este mensaje.
+              </p>
+            </td>
+          </tr>
+        </table>
+
+        <p style="margin:20px 0 0; font-family:'Segoe UI', Helvetica, Arial, sans-serif; font-size:12px; line-height:18px; color:#7a9486;">
+          © NutriSport AI · Tus datos de salud están protegidos y nunca se venden.
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

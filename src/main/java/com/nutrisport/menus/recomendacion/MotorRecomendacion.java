@@ -12,6 +12,7 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,12 @@ import java.util.UUID;
  * <tr><td>Bloqueadas</td><td>se respetan y su energía se descuenta del día: las franjas libres se reparten lo que
  * queda.</td></tr>
  * </table>
+ * <p>
+ * <b>Ninguna franja se queda vacía en silencio</b> ({@link #aptasPara}): si no hay recetas aptas para la franja, se
+ * usan las de franjas parecidas (comida ↔ cena, desayuno ↔ merienda…); si tampoco, las que pasan del tiempo máximo
+ * de cocina, de la más rápida a la más lenta. Las restricciones estrictas (alergias, intolerancias y dietas) no se
+ * relajan nunca: si ninguna receta segura encaja, la franja queda vacía con un aviso que lo explica.
+ * <p>
  * El objetivo de cada franja libre se recalcula en cada paso de la búsqueda: lo que falta del día (objetivo − lo
  * bloqueado − lo ya elegido) en proporción a su porcentaje entre las franjas que quedan. Así una franja que se pasa
  * la compensan las siguientes. Una receta no se repite en el mismo día salvo que no quede otra apta para la franja.
@@ -72,9 +79,32 @@ public final class MotorRecomendacion {
         }
     }
 
-    /** Una franja libre con sus recetas aptas, ya en orden estable. */
-    private record Franja(TipoComida tipo, BigDecimal porcentaje, List<Receta> aptas) {
+    /** Una franja libre con sus recetas aptas, ya en orden estable, y la penalización de cada una (relajadas). */
+    private record Franja(TipoComida tipo, BigDecimal porcentaje, List<Receta> aptas, Map<Receta, Double> extra) {
     }
+
+    /** Cómo se han encontrado las recetas de una franja: con todas las reglas o relajando alguna (no de seguridad). */
+    enum Nivel {
+        ESTRICTO, FRANJA_PARECIDA, SIN_TIEMPO_MAXIMO, NINGUNA
+    }
+
+    /** Recetas de una franja y el nivel al que se han encontrado. */
+    record Aptas(List<Receta> recetas, Nivel nivel) {
+    }
+
+    /** Franjas que se parecen (para usar sus recetas si la propia no tiene ninguna). */
+    private static final Map<TipoComida, List<TipoComida>> PARECIDAS = Map.of(
+            TipoComida.DESAYUNO, List.of(TipoComida.MERIENDA, TipoComida.MEDIA_MANANA),
+            TipoComida.MEDIA_MANANA, List.of(TipoComida.MERIENDA, TipoComida.DESAYUNO, TipoComida.PRE_ENTRENO),
+            TipoComida.COMIDA, List.of(TipoComida.CENA, TipoComida.POST_ENTRENO),
+            TipoComida.MERIENDA, List.of(TipoComida.MEDIA_MANANA, TipoComida.DESAYUNO, TipoComida.PRE_ENTRENO,
+                    TipoComida.POST_ENTRENO),
+            TipoComida.PRE_ENTRENO, List.of(TipoComida.MEDIA_MANANA, TipoComida.MERIENDA, TipoComida.DESAYUNO),
+            TipoComida.POST_ENTRENO, List.of(TipoComida.MERIENDA, TipoComida.COMIDA, TipoComida.CENA),
+            TipoComida.CENA, List.of(TipoComida.COMIDA));
+
+    /** Penalización por cada minuto que una receta pasa del tiempo máximo (solo si se relaja ese límite). */
+    static final double PENALIZACION_POR_MINUTO = 0.5;
 
     /** Una receta con sus mejores raciones y su puntuación para una franja. */
     private record Opcion(Receta receta, BigDecimal raciones, Nutrientes aporte, double puntuacion) {
@@ -143,11 +173,64 @@ public final class MotorRecomendacion {
         return !(restricciones.intoleranciaLactosa() && receta.isContieneLactosa());
     }
 
-    /** Si alguna receta puede ir en alguna franja del reparto del usuario. */
+    /**
+     * Si alguna receta puede ir en alguna franja del reparto del usuario, aunque sea relajando la franja o el tiempo
+     * máximo ({@link #aptasPara}); las restricciones estrictas siempre se cumplen.
+     */
     public static boolean hayCandidatas(ContextoGeneracion contexto, List<Receta> candidatas) {
         Set<TipoComida> franjas = contexto.reparto().keySet();
-        return candidatas.stream().anyMatch(receta -> franjas.stream()
-                .anyMatch(franja -> esCandidata(receta, contexto, franja)));
+        return franjas.stream().anyMatch(franja -> aptasPara(franja, contexto, candidatas).nivel() != Nivel.NINGUNA);
+    }
+
+    /**
+     * Recetas para una franja, de más a menos estricto: (1) aptas para la franja; (2) aptas para una franja parecida
+     * ({@link #PARECIDAS}); (3) como 1 o 2 pero pasando del tiempo máximo de cocina, de la más rápida a la más lenta.
+     * Nunca se relajan las restricciones estrictas, la publicación ni el cálculo nutricional.
+     */
+    static Aptas aptasPara(TipoComida franja, ContextoGeneracion contexto, List<Receta> candidatas) {
+        List<Receta> estrictas = candidatas.stream()
+                .filter(receta -> esCandidata(receta, contexto, franja))
+                .distinct().sorted(ORDEN_ESTABLE).toList();
+        if (!estrictas.isEmpty()) {
+            return new Aptas(estrictas, Nivel.ESTRICTO);
+        }
+        List<TipoComida> parecidas = PARECIDAS.getOrDefault(franja, List.of());
+        List<Receta> deParecidas = candidatas.stream()
+                .filter(receta -> esCompatible(receta, contexto))
+                .filter(receta -> parecidas.stream().anyMatch(p -> receta.getFranjasAptas().contains(p.name())))
+                .distinct().sorted(ORDEN_ESTABLE).toList();
+        if (!deParecidas.isEmpty()) {
+            return new Aptas(deParecidas, Nivel.FRANJA_PARECIDA);
+        }
+        if (contexto.tiempoMaxMin() != null) {
+            ContextoGeneracion sinTiempo = new ContextoGeneracion(contexto.restricciones(), contexto.recetasFavoritas(),
+                    null, contexto.comidasPorDia(), contexto.tiposComida());
+            List<Receta> lentas = candidatas.stream()
+                    .filter(receta -> esCompatible(receta, sinTiempo))
+                    .filter(receta -> receta.getFranjasAptas().contains(franja.name())
+                            || parecidas.stream().anyMatch(p -> receta.getFranjasAptas().contains(p.name())))
+                    .distinct()
+                    .sorted(Comparator.comparing((Receta r) -> r.getTiempoPreparacionMin() == null ? 0
+                            : r.getTiempoPreparacionMin()).thenComparing(ORDEN_ESTABLE))
+                    .toList();
+            if (!lentas.isEmpty()) {
+                return new Aptas(lentas, Nivel.SIN_TIEMPO_MAXIMO);
+            }
+        }
+        return new Aptas(List.of(), Nivel.NINGUNA);
+    }
+
+    /** Aviso, en lenguaje claro, cuando una franja se ha completado relajando reglas o se queda vacía. */
+    static String avisoFranja(TipoComida franja, Nivel nivel, ContextoGeneracion contexto) {
+        return switch (nivel) {
+            case ESTRICTO -> null;
+            case FRANJA_PARECIDA -> "Para " + nombre(franja) + " no hay recetas pensadas para esa franja: se han "
+                    + "elegido recetas compatibles de otra parecida";
+            case SIN_TIEMPO_MAXIMO -> "Para " + nombre(franja) + " ninguna receta compatible se prepara en "
+                    + contexto.tiempoMaxMin() + " min o menos: se ha elegido la más rápida";
+            case NINGUNA -> "No hay ninguna receta compatible con tus alergias, intolerancias y dieta para "
+                    + nombre(franja) + ": añade o publica recetas para completarla";
+        };
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -163,6 +246,18 @@ public final class MotorRecomendacion {
      */
     public ResultadoDia generarDia(ContextoGeneracion contexto, Nutrientes objetivoDia, boolean diaEntreno,
             List<Receta> candidatas, Set<UUID> usadasRecientes, List<SeleccionFranja> bloqueadas) {
+        return generarDia(contexto, objetivoDia, diaEntreno, candidatas, usadasRecientes, Map.of(), bloqueadas);
+    }
+
+    /**
+     * Como {@link #generarDia(ContextoGeneracion, Nutrientes, boolean, List, Set, List)}, con las veces que cada
+     * receta ya está en el menú: cada uso penaliza ({@link PuntuadorRecetas#PENALIZACION_POR_USO}), así la semana es
+     * variada.
+     */
+    public ResultadoDia generarDia(ContextoGeneracion contexto, Nutrientes objetivoDia, boolean diaEntreno,
+            List<Receta> candidatas, Set<UUID> usadasRecientes, Map<UUID, Integer> usosEnMenu,
+            List<SeleccionFranja> bloqueadas) {
+        Map<UUID, Integer> usos = usosEnMenu == null ? Map.of() : usosEnMenu;
         LinkedHashMap<TipoComida, BigDecimal> reparto = contexto.reparto();
         List<SeleccionFranja> fijas = (bloqueadas == null ? List.<SeleccionFranja>of() : bloqueadas).stream()
                 .map(s -> s.bloqueada() ? s : new SeleccionFranja(s.tipoComida(), s.receta(), s.raciones(), true))
@@ -184,20 +279,29 @@ public final class MotorRecomendacion {
             if (tiposBloqueados.contains(franja.getKey())) {
                 continue;
             }
-            List<Receta> aptas = candidatas.stream()
-                    .filter(receta -> esCandidata(receta, contexto, franja.getKey()))
+            Aptas encontradas = aptasPara(franja.getKey(), contexto, candidatas);
+            List<Receta> aptas = encontradas.recetas().stream()
                     .filter(receta -> !recetasBloqueadas.contains(receta))
-                    .distinct()
-                    .sorted(ORDEN_ESTABLE)
                     .toList();
-            if (aptas.isEmpty()) {
-                avisos.add("No hay recetas aptas para " + nombre(franja.getKey()) + ": la franja queda vacía");
-            } else {
-                libres.add(new Franja(franja.getKey(), franja.getValue(), aptas));
+            Nivel nivel = aptas.isEmpty() ? Nivel.NINGUNA : encontradas.nivel();
+            String aviso = avisoFranja(franja.getKey(), nivel, contexto);
+            if (aviso != null) {
+                avisos.add(aviso);
+            }
+            if (!aptas.isEmpty()) {
+                Map<Receta, Double> extra = new HashMap<>();
+                if (nivel == Nivel.SIN_TIEMPO_MAXIMO && contexto.tiempoMaxMin() != null) {
+                    for (Receta receta : aptas) {
+                        int minutos = receta.getTiempoPreparacionMin() == null ? 0 : receta.getTiempoPreparacionMin();
+                        extra.put(receta, PENALIZACION_POR_MINUTO * Math.max(0, minutos - contexto.tiempoMaxMin()));
+                    }
+                }
+                libres.add(new Franja(franja.getKey(), franja.getValue(), aptas, extra));
             }
         }
 
-        Busqueda busqueda = new Busqueda(contexto, objetivoDia, energiaBloqueada, diaEntreno, recientes, libres);
+        Busqueda busqueda = new Busqueda(contexto, objetivoDia, energiaBloqueada, diaEntreno, recientes, usos,
+                libres);
         busqueda.buscar(0, Nutrientes.CERO, new ArrayList<>(), new HashSet<>());
 
         List<SeleccionFranja> selecciones = ordenar(reparto, fijas, busqueda.mejor);
@@ -235,6 +339,7 @@ public final class MotorRecomendacion {
         private final Nutrientes objetivoLibre;
         private final boolean diaEntreno;
         private final Set<UUID> usadasRecientes;
+        private final Map<UUID, Integer> usosEnMenu;
         private final List<Franja> libres;
 
         private int nodos;
@@ -243,13 +348,14 @@ public final class MotorRecomendacion {
         private double mejorDesviacion = Double.MAX_VALUE;
 
         Busqueda(ContextoGeneracion contexto, Nutrientes objetivoDia, Nutrientes energiaBloqueada, boolean diaEntreno,
-                Set<UUID> usadasRecientes, List<Franja> libres) {
+                Set<UUID> usadasRecientes, Map<UUID, Integer> usosEnMenu, List<Franja> libres) {
             this.contexto = contexto;
             this.objetivoDia = objetivoDia;
             this.energiaBloqueada = energiaBloqueada;
             this.objetivoLibre = restarSinNegativos(objetivoDia, energiaBloqueada);
             this.diaEntreno = diaEntreno;
             this.usadasRecientes = usadasRecientes;
+            this.usosEnMenu = usosEnMenu;
             this.libres = libres;
         }
 
@@ -297,7 +403,8 @@ public final class MotorRecomendacion {
             for (Receta receta : disponibles) {
                 BigDecimal raciones = PuntuadorRecetas.mejoresRaciones(receta, objetivoFranja);
                 double puntuacion = PuntuadorRecetas.puntuar(receta, raciones, objetivoFranja, contexto,
-                        usadasRecientes, diaEntreno, franja.tipo());
+                        usadasRecientes, usosEnMenu, diaEntreno, franja.tipo())
+                        + franja.extra().getOrDefault(receta, 0.0);
                 opciones.add(new Opcion(receta, raciones,
                         PuntuadorRecetas.nutrientesPorRacion(receta).escalar(raciones), puntuacion));
             }
@@ -341,8 +448,8 @@ public final class MotorRecomendacion {
     }
 
     private static String avisoFueraDeTolerancia(Nutrientes total, Nutrientes objetivo) {
-        return String.format(ES, "No se ha encontrado una combinación dentro de ±10 %% de energía y ±15 %% de "
-                        + "proteína; se propone la más cercana: %s kcal de %s (%s %%) y %s g de proteína de %s (%s %%)",
+        return String.format(ES, "Con las recetas compatibles disponibles, la combinación más cercana se queda en %s "
+                        + "kcal de %s (%s %%) y %s g de proteína de %s (%s %%)",
                 entero(total.kcal()), entero(objetivo.kcal()), diferenciaPct(total.kcal(), objetivo.kcal()),
                 entero(total.proteina()), entero(objetivo.proteina()),
                 diferenciaPct(total.proteina(), objetivo.proteina()));

@@ -123,6 +123,25 @@ public interface AlimentoRepositorio extends JpaRepository<Alimento, UUID> {
             @Param("usuarioId") UUID usuarioId, Pageable pageable);
 
     /**
+     * Alimentos privados activos de un usuario, del creado más recientemente al más antiguo
+     * («Mis alimentos»). El orden lo fija la consulta: el {@link Pageable} debe ir sin ordenación.
+     */
+    @Query(value = """
+            select a from Alimento a
+             where a.activo = true
+               and a.visibilidad = com.nutrisport.catalogo.entidad.Visibilidad.PRIVADO
+               and a.propietario.id = :usuarioId
+             order by a.creadoEn desc, a.id
+            """,
+            countQuery = """
+            select count(a) from Alimento a
+             where a.activo = true
+               and a.visibilidad = com.nutrisport.catalogo.entidad.Visibilidad.PRIVADO
+               and a.propietario.id = :usuarioId
+            """)
+    Page<Alimento> propios(@Param("usuarioId") UUID usuarioId, Pageable pageable);
+
+    /**
      * Los últimos alimentos distintos que el usuario ha registrado en sus comidas (el más reciente
      * primero), entre los que sigue pudiendo usar: activos y públicos o propios.
      */

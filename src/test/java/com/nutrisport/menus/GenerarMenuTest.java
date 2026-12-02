@@ -100,8 +100,10 @@ class GenerarMenuTest extends IntegracionBase {
                 .andExpect(jsonPath("$.fechaInicio").value(LUNES.toString()))
                 .andExpect(jsonPath("$.fechaFin").value(LUNES.plusDays(6).toString()))
                 .andExpect(jsonPath("$.dias.length()").value(7))
-                // La IA simulada redacta la explicación
-                .andExpect(jsonPath("$.explicacion").value(org.hamcrest.Matchers.containsString("Respuesta simulada")))
+                // Con la IA simulada no se guarda su volcado técnico: se usa la explicación de plantilla
+                .andExpect(jsonPath("$.explicacion").value(org.hamcrest.Matchers.startsWith("Menú semanal de 7 días")))
+                .andExpect(jsonPath("$.explicacion").value(
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Respuesta simulada"))))
                 .andExpect(jsonPath("$.dias[2].diaEntreno").value(true))
                 .andExpect(jsonPath("$.dias[0].diaEntreno").value(false)));
 
@@ -134,6 +136,34 @@ class GenerarMenuTest extends IntegracionBase {
         assertThat(variables.getValue().toString()).doesNotContain(ana.usuario().getEmail())
                 .doesNotContain(ana.usuario().getNombre());
         assertThat(variables.getValue()).containsEntry("restricciones", "ninguna").containsEntry("dias", 7);
+    }
+
+    @Test
+    void sinRecetasRapidasParaLaComidaNoQuedaVaciaYSeExplicaUnaVez() throws Exception {
+        // Perfil con 15 min de cocina como máximo y todas las recetas de comida y cena de 40 min
+        mockMvc.perform(conToken(put("/api/v1/perfil"), ana).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"fechaNacimiento": "1995-04-12", "sexo": "MUJER", "alturaCm": 168, "pesoKg": 60.5,
+                         "objetivo": "RENDIMIENTO", "deportePrincipal": "CARRERA_12KMH", "nivelActividad": "MODERADO",
+                         "diasEntrenamientoSemana": 4, "duracionMediaMin": 60, "comidasPorDia": 4,
+                         "tiempoMaxCocinaMin": 15}"""))
+                .andExpect(status().isOk());
+        recetasDePrueba(true);
+        jdbc.update("UPDATE receta SET tiempo_preparacion_min = 40 WHERE 'COMIDA' = ANY(franjas_aptas)");
+
+        String json = respuesta(generar(ana, "SEMANAL", LUNES, null, true).andExpect(status().isCreated()));
+
+        for (int dia = 0; dia < 7; dia++) {
+            List<String> franjas = JsonPath.read(json, "$.dias[" + dia + "].comidas[*].tipoComida");
+            assertThat(franjas).as("día %d", dia).containsExactly("DESAYUNO", "COMIDA", "MERIENDA", "CENA");
+        }
+        String explicacion = JsonPath.read(json, "$.explicacion");
+        assertThat(explicacion).contains("Para la comida ninguna receta compatible se prepara en 15 min o menos")
+                .contains("(todos los días)");
+        // Cada aviso sale una sola vez, no uno por día
+        assertThat(explicacion.split("Para la comida ninguna receta", -1)).hasSize(2);
+        // Y la semana es variada: ninguna comida usa la misma receta los 7 días
+        List<String> comidas = JsonPath.read(json, "$.dias[*].comidas[?(@.tipoComida == 'COMIDA')].receta.nombre");
+        assertThat(new java.util.HashSet<>(comidas)).hasSizeGreaterThanOrEqualTo(3);
     }
 
     @Test
