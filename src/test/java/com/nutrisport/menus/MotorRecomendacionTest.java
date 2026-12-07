@@ -321,7 +321,7 @@ class MotorRecomendacionTest {
         assertThat(resultado.selecciones()).extracting(SeleccionFranja::tipoComida).contains(TipoComida.COMIDA);
         assertThat(resultado.selecciones()).allSatisfy(s -> assertThat(compatibleSinGlutenYVegana(s.receta())).isTrue());
         assertThat(resultado.avisos()).anyMatch(aviso -> aviso.contains("Para la comida")
-                && aviso.contains("otra parecida"));
+                && aviso.contains("otra franja parecida"));
     }
 
     @Test

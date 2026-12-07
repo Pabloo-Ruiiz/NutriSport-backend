@@ -32,6 +32,19 @@ public interface RecetaRepositorio extends JpaRepository<Receta, UUID> {
             """)
     List<UUID> theMealDbPorRecalcular(org.springframework.data.domain.Pageable pagina);
 
+    /**
+     * Recetas propias del catálogo (públicas, creadas por NutriSport) que aún no tienen imagen, las más antiguas
+     * primero: se les genera una con IA.
+     */
+    @Query("""
+            select r.id from Receta r
+             where r.imagenUrl is null
+               and r.visibilidad = com.nutrisport.catalogo.entidad.Visibilidad.PUBLICO
+               and r.origen = com.nutrisport.recetas.entidad.OrigenReceta.PROPIA
+             order by r.creadoEn, r.id
+            """)
+    List<UUID> catalogoSinImagen(org.springframework.data.domain.Pageable pagina);
+
     /** Recetas con esa visibilidad, sin imagen y sin foto buscada aún (las más antiguas primero). */
     @Query("""
             select r from Receta r

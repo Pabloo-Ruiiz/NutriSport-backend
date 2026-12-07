@@ -32,18 +32,22 @@ public class CacheConfig {
     public CacheManager cacheManager() {
         CaffeineCacheManager gestor = new CaffeineCacheManager();
         // Sin creación dinámica: solo valen las cachés registradas a continuación
+        // recordStats(): Micrometer publica aciertos, fallos y desalojos (cache.gets, cache.evictions...) en /actuator/metrics
         gestor.setCacheNames(List.of());
         gestor.registerCustomCache(OFF_BUSQUEDA, Caffeine.newBuilder()
                 .expireAfterWrite(Duration.ofHours(1))
                 .maximumSize(500)
+                .recordStats()
                 .build());
         gestor.registerCustomCache(MEALDB_LISTAS, Caffeine.newBuilder()
                 .expireAfterWrite(Duration.ofHours(24))
                 .maximumSize(500)
+                .recordStats()
                 .build());
         gestor.registerCustomCache(MEALDB_CATEGORIAS, Caffeine.newBuilder()
                 .expireAfterWrite(Duration.ofDays(7))
                 .maximumSize(50)
+                .recordStats()
                 .build());
         return gestor;
     }

@@ -3,7 +3,9 @@ package com.nutrisport.admin.web;
 import com.nutrisport.admin.dto.ActualizarUsuarioAdminRequest;
 import com.nutrisport.admin.dto.UsuarioAdminResponse;
 import com.nutrisport.admin.servicio.AdminUsuarioServicio;
+import com.nutrisport.auth.dto.FotoPerfilResponse;
 import com.nutrisport.auth.entidad.EstadoUsuario;
+import com.nutrisport.auth.servicio.FotoPerfilServicio;
 import com.nutrisport.comun.documentacion.RespuestasApi;
 import com.nutrisport.comun.dto.PaginaResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,9 +41,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminUsuarioController {
 
     private final AdminUsuarioServicio adminUsuarioServicio;
+    private final FotoPerfilServicio fotoPerfilServicio;
 
-    public AdminUsuarioController(AdminUsuarioServicio adminUsuarioServicio) {
+    public AdminUsuarioController(AdminUsuarioServicio adminUsuarioServicio, FotoPerfilServicio fotoPerfilServicio) {
         this.adminUsuarioServicio = adminUsuarioServicio;
+        this.fotoPerfilServicio = fotoPerfilServicio;
     }
 
     @GetMapping
@@ -65,6 +69,15 @@ public class AdminUsuarioController {
     @ApiResponse(responseCode = "404", ref = RespuestasApi.NO_ENCONTRADO)
     public UsuarioAdminResponse obtener(@PathVariable UUID id) {
         return adminUsuarioServicio.obtener(id);
+    }
+
+    @GetMapping("/{id}/foto")
+    @Operation(summary = "Foto de perfil de un usuario",
+            description = "La foto como data URL, o foto = null si no tiene. No es un dato de salud.")
+    @ApiResponse(responseCode = "200", description = "La foto (o null)")
+    @ApiResponse(responseCode = "404", ref = RespuestasApi.NO_ENCONTRADO)
+    public FotoPerfilResponse obtenerFoto(@PathVariable UUID id) {
+        return fotoPerfilServicio.obtener(id);
     }
 
     @PatchMapping("/{id}")

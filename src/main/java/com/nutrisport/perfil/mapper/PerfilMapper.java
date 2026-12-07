@@ -9,13 +9,13 @@ import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
-import org.mapstruct.ReportingPolicy;
+import com.nutrisport.comun.config.MapStructConfig;
 
 /**
  * Conversiones del perfil y las preferencias. Falla al compilar si queda algún campo sin mapear. El
  * usuario lo asigna siempre el servicio y los objetivos los gestiona su propio cálculo (paso 12).
  */
-@Mapper(unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(config = MapStructConfig.class)
 public interface PerfilMapper {
 
     @Mapping(target = "pesoKg", source = "pesoActualKg")

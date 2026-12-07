@@ -9,14 +9,14 @@ import org.mapstruct.Context;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
-import org.mapstruct.ReportingPolicy;
+import com.nutrisport.comun.config.MapStructConfig;
 
 /**
  * Conversiones de alimentos. Los alérgenos se guardan como texto (constantes de Alergeno) y en la
  * API viajan como enum. La categoría, el propietario, la fuente y los indicadores de revisión los
  * asigna siempre el servicio. Falla al compilar si queda algún campo sin mapear.
  */
-@Mapper(unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(config = MapStructConfig.class)
 public interface AlimentoMapper {
 
     /** {@code usuarioId} es el usuario autenticado, para calcular {@code propio}. */

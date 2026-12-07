@@ -27,4 +27,6 @@ docker-compose*.yml
 compose*.yml
 Dockerfile
 .dockerignore
+# Imagen de PostgreSQL (se construye aparte, desde docker/postgres)
+docker/
 mvnw.cmd

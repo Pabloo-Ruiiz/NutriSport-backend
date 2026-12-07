@@ -15,6 +15,7 @@ import com.nutrisport.menus.dto.DiaMenuResponse;
 import com.nutrisport.menus.dto.MenuResponse;
 import com.nutrisport.menus.dto.MenuResumenResponse;
 import com.nutrisport.menus.entidad.ComidaPlanificada;
+import com.nutrisport.menus.entidad.EstadoMenu;
 import com.nutrisport.menus.entidad.MenuSemanal;
 import com.nutrisport.menus.repositorio.ComidaPlanificadaRepositorio;
 import com.nutrisport.menus.repositorio.MenuSemanalRepositorio;
@@ -102,7 +103,10 @@ public class MenuServicio {
         return respuesta(propio(id, usuarioId), usuarioId);
     }
 
-    /** Renombra, marca como favorito o cambia de estado; los campos nulos no cambian. */
+    /**
+     * Renombra, marca como favorito o cambia de estado; los campos nulos no cambian. Al reactivar un menú se archivan
+     * los demás menús ACTIVO que se solapan con sus fechas.
+     */
     public MenuResponse actualizar(UUID id, ActualizarMenuRequest peticion) {
         UUID usuarioId = seguridadUtils.usuarioActualId();
         MenuSemanal menu = propio(id, usuarioId);
@@ -113,6 +117,10 @@ public class MenuServicio {
             menu.setFavorito(peticion.favorito());
         }
         if (peticion.estado() != null) {
+            if (peticion.estado() == EstadoMenu.ACTIVO && menu.getEstado() != EstadoMenu.ACTIVO) {
+                menuRepositorio.archivarActivosSolapados(usuarioId, menu.getFechaInicio(), menu.getFechaFin(),
+                        menu.getId());
+            }
             menu.setEstado(peticion.estado());
         }
         return respuesta(menu, usuarioId);

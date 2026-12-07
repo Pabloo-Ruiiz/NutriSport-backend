@@ -6,9 +6,12 @@ import com.nutrisport.auth.dto.CambiarPasswordRequest;
 import com.nutrisport.auth.dto.CuentaResponse;
 import com.nutrisport.auth.dto.EliminarCuentaRequest;
 import com.nutrisport.auth.dto.ExportacionDatos;
+import com.nutrisport.auth.dto.FotoPerfilRequest;
+import com.nutrisport.auth.dto.FotoPerfilResponse;
 import com.nutrisport.auth.servicio.CuentaServicio;
 import com.nutrisport.auth.servicio.EliminacionCuentaServicio;
 import com.nutrisport.auth.servicio.ExportacionServicio;
+import com.nutrisport.auth.servicio.FotoPerfilServicio;
 import com.nutrisport.comun.documentacion.RespuestasApi;
 import com.nutrisport.comun.dto.MensajeResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,14 +55,17 @@ public class CuentaController {
     private final EliminacionCuentaServicio eliminacionCuentaServicio;
     private final CookieRefresh cookieRefresh;
     private final ExportacionServicio exportacionServicio;
+    private final FotoPerfilServicio fotoPerfilServicio;
     private final Clock reloj;
 
     public CuentaController(CuentaServicio cuentaServicio, EliminacionCuentaServicio eliminacionCuentaServicio,
-            CookieRefresh cookieRefresh, ExportacionServicio exportacionServicio, Clock reloj) {
+            CookieRefresh cookieRefresh, ExportacionServicio exportacionServicio,
+            FotoPerfilServicio fotoPerfilServicio, Clock reloj) {
         this.cuentaServicio = cuentaServicio;
         this.eliminacionCuentaServicio = eliminacionCuentaServicio;
         this.cookieRefresh = cookieRefresh;
         this.exportacionServicio = exportacionServicio;
+        this.fotoPerfilServicio = fotoPerfilServicio;
         this.reloj = reloj;
     }
 
@@ -78,6 +84,32 @@ public class CuentaController {
     @ApiResponse(responseCode = "400", ref = RespuestasApi.VALIDACION)
     public CuentaResponse actualizar(@Valid @RequestBody ActualizarCuentaRequest peticion) {
         return cuentaServicio.actualizar(peticion);
+    }
+
+    @GetMapping("/foto")
+    @Operation(summary = "Foto de perfil",
+            description = "La foto como data URL, o foto = null si la cuenta no tiene.")
+    @ApiResponse(responseCode = "200", description = "La foto (o null)")
+    public FotoPerfilResponse obtenerFoto() {
+        return fotoPerfilServicio.obtenerPropia();
+    }
+
+    @PutMapping("/foto")
+    @Operation(summary = "Cambiar la foto de perfil",
+            description = "Data URL de una imagen JPEG, PNG o WebP de hasta 512 KB (la aplicación envía un JPEG "
+                    + "cuadrado de 320 px). Sustituye la anterior. La ven el propio usuario y los administradores.")
+    @ApiResponse(responseCode = "200", description = "Foto guardada")
+    @ApiResponse(responseCode = "400", ref = RespuestasApi.VALIDACION)
+    public FotoPerfilResponse cambiarFoto(@Valid @RequestBody FotoPerfilRequest peticion) {
+        return fotoPerfilServicio.guardarPropia(peticion.foto());
+    }
+
+    @DeleteMapping("/foto")
+    @Operation(summary = "Eliminar la foto de perfil", description = "Si no hay foto, no hace nada.")
+    @ApiResponse(responseCode = "204", description = "Foto eliminada")
+    public ResponseEntity<Void> eliminarFoto() {
+        fotoPerfilServicio.eliminarPropia();
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/password")

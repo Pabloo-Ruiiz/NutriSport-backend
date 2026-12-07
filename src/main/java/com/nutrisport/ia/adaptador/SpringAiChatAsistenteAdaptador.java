@@ -2,6 +2,7 @@ package com.nutrisport.ia.adaptador;
 
 import com.nutrisport.asistente.entidad.MensajeIa;
 import com.nutrisport.asistente.entidad.RolMensaje;
+import com.nutrisport.asistente.herramientas.HerramientasAdmin;
 import com.nutrisport.asistente.herramientas.HerramientasAsistente;
 import com.nutrisport.comun.excepcion.ServicioNoDisponibleException;
 import com.nutrisport.ia.puerto.ChatAsistentePuerto;
@@ -24,7 +25,9 @@ import org.springframework.stereotype.Component;
 /**
  * Asistente con el proveedor real (§4.4), solo con {@code app.ia.modo=real}: {@link ChatClient} con el prompt de
  * sistema {@code prompts/asistente-sistema.st} (perfil resumido, restricciones y la fecha de hoy), los últimos 12
- * mensajes como historial y las herramientas de solo lectura de {@link HerramientasAsistente}.
+ * mensajes como historial y las herramientas de solo lectura de {@link HerramientasAsistente}. Para una cuenta con el
+ * rol ADMIN, {@code prompts/asistente-admin.st} y las herramientas de {@link HerramientasAdmin} (recuentos del
+ * catálogo y de las cuentas): nunca las de datos personales de nutrición.
  * <p>
  * El usuario de las herramientas va en el contexto de herramientas ({@code toolContext}), que el modelo no ve ni
  * puede cambiar; también una lista segura entre hilos donde cada herramienta anota su nombre. La llamada sigue la
@@ -35,24 +38,33 @@ import org.springframework.stereotype.Component;
 public class SpringAiChatAsistenteAdaptador implements ChatAsistentePuerto {
 
     static final String PLANTILLA_SISTEMA = "asistente-sistema";
+    /** Cuentas con el rol ADMIN: el asistente del panel de administración. */
+    static final String PLANTILLA_ADMIN = "asistente-admin";
     static final int MENSAJES_HISTORIAL = 12;
 
     private final ChatClient chatClient;
     private final HerramientasAsistente herramientas;
+    private final HerramientasAdmin herramientasAdmin;
     private final Clock reloj;
 
-    public SpringAiChatAsistenteAdaptador(ChatClient chatClient, HerramientasAsistente herramientas, Clock reloj) {
+    public SpringAiChatAsistenteAdaptador(ChatClient chatClient, HerramientasAsistente herramientas,
+            HerramientasAdmin herramientasAdmin, Clock reloj) {
         this.chatClient = chatClient;
         this.herramientas = herramientas;
+        this.herramientasAdmin = herramientasAdmin;
         this.reloj = reloj;
     }
 
     @Override
     public RespuestaChat responder(ContextoChat contexto) {
-        String sistema = new PromptTemplate(Plantillas.cargar(PLANTILLA_SISTEMA)).render(Map.of(
-                "perfil", contexto.perfilResumido() == null ? "sin perfil" : contexto.perfilResumido(),
-                "restricciones", contexto.restricciones() == null ? "ninguna" : contexto.restricciones(),
-                "hoy", LocalDate.now(reloj).toString()));
+        String hoy = LocalDate.now(reloj).toString();
+        String sistema = contexto.administrador()
+                ? new PromptTemplate(Plantillas.cargar(PLANTILLA_ADMIN)).render(Map.of("hoy", hoy))
+                : new PromptTemplate(Plantillas.cargar(PLANTILLA_SISTEMA)).render(Map.of(
+                        "perfil", contexto.perfilResumido() == null ? "sin perfil" : contexto.perfilResumido(),
+                        "restricciones", contexto.restricciones() == null ? "ninguna" : contexto.restricciones(),
+                        "hoy", hoy));
+        Object herramientasDelModo = contexto.administrador() ? herramientasAdmin : herramientas;
         List<Message> historial = historial(contexto.historial());
         List<String> usadas = new CopyOnWriteArrayList<>();
         Map<String, Object> contextoHerramientas = Map.of(
@@ -65,7 +77,7 @@ public class SpringAiChatAsistenteAdaptador implements ChatAsistentePuerto {
                     .system(sistema)
                     .messages(historial)
                     .user(contexto.mensaje())
-                    .tools(herramientas)
+                    .tools(herramientasDelModo)
                     .toolContext(contextoHerramientas)
                     .call()
                     .chatResponse();

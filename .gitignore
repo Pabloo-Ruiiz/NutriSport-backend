@@ -38,3 +38,6 @@ build/
 # Copias de seguridad e IDE
 backup_*.sql
 .idea/
+
+# Conexión a Neon (contiene la contraseña)
+.env.neon

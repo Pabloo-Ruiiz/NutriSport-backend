@@ -13,9 +13,17 @@ import java.util.UUID;
  * @param restricciones  restricciones estrictas en palabras, o "ninguna"
  * @param historial      mensajes anteriores de la conversación en orden cronológico (sin el actual)
  * @param mensaje        el mensaje del usuario que hay que responder
+ * @param administrador  cuenta con el rol ADMIN: el asistente del panel de administración (otro prompt y otras
+ *                       herramientas, sin datos de salud), no el de nutrición
  */
 public record ContextoChat(UUID usuarioId, String perfilResumido, String restricciones, List<MensajeIa> historial,
-        String mensaje) {
+        String mensaje, boolean administrador) {
+
+    /** Contexto de un deportista. */
+    public ContextoChat(UUID usuarioId, String perfilResumido, String restricciones, List<MensajeIa> historial,
+            String mensaje) {
+        this(usuarioId, perfilResumido, restricciones, historial, mensaje, false);
+    }
 
     public ContextoChat {
         Objects.requireNonNull(usuarioId, "usuarioId");

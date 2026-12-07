@@ -118,6 +118,8 @@ public class SeguridadConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, RUTAS_AUTH_PUBLICAS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // Imágenes de recetas públicas: las pide <img>, que no envía el token
+                        .requestMatchers(HttpMethod.GET, "/api/v1/recetas/*/imagen").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated());
         return http.build();

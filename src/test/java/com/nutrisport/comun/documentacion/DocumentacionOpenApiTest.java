@@ -36,7 +36,9 @@ class DocumentacionOpenApiTest extends IntegracionBase {
     /** Rutas de autenticación que no piden JWT (todas las de /auth salvo /logout-todas). */
     private static final Set<String> RUTAS_PUBLICAS = Set.of("/api/v1/auth/registro", "/api/v1/auth/verificar-email",
             "/api/v1/auth/reenviar-verificacion", "/api/v1/auth/login", "/api/v1/auth/refresh",
-            "/api/v1/auth/logout", "/api/v1/auth/recuperar-password", "/api/v1/auth/restablecer-password");
+            "/api/v1/auth/logout", "/api/v1/auth/recuperar-password", "/api/v1/auth/restablecer-password",
+            // La pide <img>, que no envía el token: solo sirve imágenes de recetas públicas
+            "/api/v1/recetas/{id}/imagen");
 
     private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
 

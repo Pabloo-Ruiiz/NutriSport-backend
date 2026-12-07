@@ -530,6 +530,9 @@ public class RecetaServicio {
         if (receta.getImagenFuente() == null || receta.getImagenUrl() == null) {
             return null;
         }
+        if (FotosRecetasServicio.FUENTE_IA.equals(receta.getImagenFuente())) {
+            return new CreditoImagen(null, null, "Imagen generada con IA", null);
+        }
         String fuente = "PEXELS".equals(receta.getImagenFuente()) ? "Pexels" : receta.getImagenFuente();
         return new CreditoImagen(receta.getImagenAutor(), receta.getImagenAutorUrl(), fuente,
                 receta.getImagenFuenteUrl());

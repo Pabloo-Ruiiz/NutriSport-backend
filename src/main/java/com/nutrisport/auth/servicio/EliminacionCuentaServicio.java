@@ -5,6 +5,7 @@ import com.nutrisport.almacenamiento.ClavesAlmacenamiento;
 import com.nutrisport.auth.dto.EliminarCuentaRequest;
 import com.nutrisport.auth.entidad.EstadoUsuario;
 import com.nutrisport.auth.entidad.Usuario;
+import com.nutrisport.auth.repositorio.UsuarioFotoRepositorio;
 import com.nutrisport.auth.repositorio.UsuarioRepositorio;
 import com.nutrisport.auth.seguridad.SeguridadUtils;
 import com.nutrisport.comun.dto.ErrorCampo;
@@ -35,16 +36,18 @@ public class EliminacionCuentaServicio {
     private final SeguridadUtils seguridadUtils;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenServicio refreshTokenServicio;
+    private final UsuarioFotoRepositorio fotoRepositorio;
     private final AlmacenamientoServicio almacenamiento;
 
     public EliminacionCuentaServicio(UsuarioRepositorio usuarioRepositorio, SeguridadUtils seguridadUtils,
             PasswordEncoder passwordEncoder, RefreshTokenServicio refreshTokenServicio,
-            AlmacenamientoServicio almacenamiento) {
+            AlmacenamientoServicio almacenamiento, UsuarioFotoRepositorio fotoRepositorio) {
         this.usuarioRepositorio = usuarioRepositorio;
         this.seguridadUtils = seguridadUtils;
         this.passwordEncoder = passwordEncoder;
         this.refreshTokenServicio = refreshTokenServicio;
         this.almacenamiento = almacenamiento;
+        this.fotoRepositorio = fotoRepositorio;
     }
 
     public void eliminar(EliminarCuentaRequest peticion) {
@@ -57,6 +60,8 @@ public class EliminacionCuentaServicio {
         UUID id = usuario.getId();
 
         almacenamiento.eliminarPrefijo(ClavesAlmacenamiento.prefijoUsuario(id));
+        // La foto de perfil se borra ya, también si la eliminación es diferida.
+        fotoRepositorio.borrarDeUsuario(id);
 
         if (!peticion.inmediata()) {
             usuario.setEstado(EstadoUsuario.ELIMINADO);

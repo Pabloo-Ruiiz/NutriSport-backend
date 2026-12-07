@@ -406,7 +406,7 @@ public class EdicionMenuServicio {
     /**
      * Copia el menú empezando en {@code fechaInicio}: las comidas se desplazan los mismos días y conservan su receta,
      * raciones, franja y bloqueo, pero no su consumo. La copia queda ACTIVA, no favorita y sin explicación (la del
-     * original habla de otras fechas).
+     * original habla de otras fechas). Los menús ACTIVO del usuario que se solapan con la copia pasan a ARCHIVADO.
      *
      * @throws PeticionInvalidaException 400 si fechaInicio es anterior a hoy
      */
@@ -427,6 +427,7 @@ public class EdicionMenuServicio {
         copia.setFechaFin(original.getFechaFin().plusDays(desplazamiento));
         copia.setFavorito(false);
         copia.setEstado(EstadoMenu.ACTIVO);
+        menuRepositorio.archivarActivosSolapados(usuarioId, copia.getFechaInicio(), copia.getFechaFin(), null);
         copia.setGeneradoAutomaticamente(original.isGeneradoAutomaticamente());
         for (ComidaPlanificada comida : original.getComidas()) {
             ComidaPlanificada nueva = new ComidaPlanificada(comida.getFecha().plusDays(desplazamiento),

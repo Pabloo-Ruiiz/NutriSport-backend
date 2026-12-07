@@ -65,7 +65,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * anteriores del menú puntúa peor.</li>
  * <li>Si se pide, una explicación breve de la IA con solo datos ya calculados; si la IA falla, una de plantilla.
  * Los avisos del motor se añaden a la explicación.</li>
- * <li>Se guarda el menú ACTIVO con generadoAutomaticamente = true.</li>
+ * <li>Se guarda el menú ACTIVO con generadoAutomaticamente = true; los menús ACTIVO del usuario que se solapan con
+ * sus fechas pasan a ARCHIVADO.</li>
  * </ol>
  * La llamada a la IA va fuera de las transacciones: primero se calcula todo (y se guardan los objetivos), después
  * se pide la explicación y al final se guarda el menú.
@@ -83,6 +84,9 @@ public class GeneradorMenuServicio {
     /** Días anteriores en los que una receta ya usada penaliza (+25). */
     static final int DIAS_VARIEDAD = 2;
     private static final int LONGITUD_MAXIMA_EXPLICACION = 2000;
+    /** Aviso único para los días que quedan fuera del margen de ±10 % de kcal y ±15 % de proteína. */
+    static final String AVISO_FUERA_DE_MARGEN = "Con las recetas compatibles disponibles, la combinación más cercana "
+            + "queda fuera del margen de ±10 % de energía o ±15 % de proteína";
     private static final BigDecimal CIEN = new BigDecimal("100");
     private static final Locale ES = Locale.forLanguageTag("es-ES");
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -285,10 +289,11 @@ public class GeneradorMenuServicio {
         datos.put("mediaKcal", kcalPlanificado.divide(numero, 0, RoundingMode.HALF_UP).toPlainString());
         datos.put("ajustePorcentaje", kcalObjetivo.signum() == 0 ? "—"
                 : kcalPlanificado.multiply(CIEN).divide(kcalObjetivo, 0, RoundingMode.HALF_UP).toPlainString());
+        datos.put("numeroDiasEntreno", diasEntreno.size());
         datos.put("diasEntreno", diasEntreno.isEmpty() ? "ninguno"
-                : diasEntreno.size() + " (" + diasEntreno.stream().sorted()
+                : enumerar(diasEntreno.stream().sorted()
                         .map(fecha -> fecha.getDayOfWeek().getDisplayName(TextStyle.FULL, ES))
-                        .collect(Collectors.joining(", ")) + ")");
+                        .toList()));
         datos.put("restricciones", describir(restricciones));
         datos.put("diasConAviso", diasConAviso);
         return datos;
@@ -321,24 +326,30 @@ public class GeneradorMenuServicio {
         return explicacionDePlantilla(datos);
     }
 
-    /** Explicación sin IA con los mismos datos: frases cortas y claras, solo con cifras ya calculadas. */
+    /**
+     * Explicación sin IA con los mismos datos y siempre la misma estructura, tres frases en este orden: energía frente
+     * al objetivo, entrenamientos y restricciones. Solo usa cifras ya calculadas.
+     */
     static String explicacionDePlantilla(Map<String, Object> datos) {
         boolean unDia = Integer.valueOf(1).equals(datos.get("dias"));
-        StringBuilder texto = new StringBuilder();
-        texto.append("Menú ").append(datos.get("tipo")).append(" de ").append(datos.get("dias"))
-                .append(unDia ? " día" : " días")
-                .append(" pensado para tu objetivo de ").append(datos.get("objetivoMedioKcal"))
-                .append(" kcal al día: de media aporta ").append(datos.get("mediaKcal"))
-                .append(" kcal, el ").append(datos.get("ajustePorcentaje")).append(" % del objetivo. ");
-        texto.append("ninguno".equals(datos.get("diasEntreno"))
-                ? "No hay entrenamientos planificados en estas fechas, así que todos los días tienen el mismo "
-                        + "objetivo. "
-                : "Los días de entreno (" + datos.get("diasEntreno") + ") suben la energía para cubrir el gasto "
-                        + "del ejercicio. ");
-        texto.append("ninguna".equals(datos.get("restricciones"))
+        String energia = (unDia
+                ? "Menú diario diseñado para un objetivo de " + datos.get("objetivoMedioKcal") + " kcal: aporta "
+                : "Menú " + datos.get("tipo") + " de " + datos.get("dias") + " días diseñado para un objetivo medio de "
+                        + datos.get("objetivoMedioKcal") + " kcal diarias: aporta de media ")
+                + datos.get("mediaKcal") + " kcal, el " + datos.get("ajustePorcentaje") + " % del objetivo.";
+
+        int entrenos = datos.get("numeroDiasEntreno") instanceof Integer numero ? numero : 0;
+        String entrenamiento = entrenos == 0
+                ? "No hay entrenamientos planificados en estas fechas, así que el objetivo es el mismo "
+                        + (unDia ? "durante todo el día." : "todos los días.")
+                : "Incluye " + entrenos + (entrenos == 1 ? " día" : " días") + " de entrenamiento ("
+                        + datos.get("diasEntreno") + "), con más energía para cubrir el gasto del ejercicio.";
+
+        String restricciones = "ninguna".equals(datos.get("restricciones"))
                 ? "No tienes restricciones estrictas, así que se ha elegido entre todas las recetas publicadas."
-                : "Solo incluye recetas compatibles con " + datos.get("restricciones") + ".");
-        return texto.toString();
+                : "Todas las recetas respetan tus restricciones: " + datos.get("restricciones") + ".";
+
+        return energia + " " + entrenamiento + " " + restricciones;
     }
 
     /**
@@ -347,16 +358,25 @@ public class GeneradorMenuServicio {
      */
     static String conAvisos(String explicacion, List<DiaGenerado> dias) {
         Map<String, List<LocalDate>> porAviso = new LinkedHashMap<>();
+        List<LocalDate> fueraDeMargen = new ArrayList<>();
         for (DiaGenerado dia : dias) {
             for (String aviso : dia.avisos()) {
-                porAviso.computeIfAbsent(aviso, clave -> new ArrayList<>()).add(dia.fecha());
+                if (MotorRecomendacion.esAvisoFueraDeTolerancia(aviso)) {
+                    // Cada día tiene sus cifras: se agrupan en una línea (el detalle por día lo da el menú)
+                    fueraDeMargen.add(dia.fecha());
+                } else {
+                    porAviso.computeIfAbsent(aviso, clave -> new ArrayList<>()).add(dia.fecha());
+                }
             }
         }
-        if (porAviso.isEmpty()) {
+        if (porAviso.isEmpty() && fueraDeMargen.isEmpty()) {
             return explicacion;
         }
         List<String> lineas = new ArrayList<>();
         porAviso.forEach((aviso, fechas) -> lineas.add("- " + aviso + " (" + diasEnPalabras(fechas, dias.size()) + ")"));
+        if (!fueraDeMargen.isEmpty()) {
+            lineas.add("- " + AVISO_FUERA_DE_MARGEN + " (" + diasEnPalabras(fueraDeMargen, dias.size()) + ")");
+        }
         String lista = "Avisos:\n" + String.join("\n", lineas);
         return explicacion == null ? lista : explicacion + "\n\n" + lista;
     }
@@ -372,6 +392,14 @@ public class GeneradorMenuServicio {
         if (nombres.size() == 1) {
             return "el " + nombres.get(0);
         }
+        return enumerar(nombres);
+    }
+
+    /** "lunes", "lunes y jueves" o "lunes, martes y jueves". */
+    private static String enumerar(List<String> nombres) {
+        if (nombres.size() == 1) {
+            return nombres.get(0);
+        }
         return String.join(", ", nombres.subList(0, nombres.size() - 1)) + " y " + nombres.get(nombres.size() - 1);
     }
 
@@ -386,6 +414,7 @@ public class GeneradorMenuServicio {
 
     private MenuResponse guardar(UUID usuarioId, GenerarMenuRequest peticion, LocalDate fin, Plan plan,
             String explicacion) {
+        menuRepositorio.archivarActivosSolapados(usuarioId, peticion.fechaInicio(), fin, null);
         MenuSemanal menu = new MenuSemanal();
         menu.setUsuario(usuarioRepositorio.getReferenceById(usuarioId));
         menu.setNombre(peticion.nombre() != null ? peticion.nombre().strip() : nombrePorDefecto(peticion));
