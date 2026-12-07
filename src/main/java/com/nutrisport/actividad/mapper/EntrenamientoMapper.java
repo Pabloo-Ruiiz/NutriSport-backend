@@ -6,10 +6,10 @@ import com.nutrisport.actividad.entidad.Entrenamiento;
 import com.nutrisport.actividad.entidad.TipoActividad;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.ReportingPolicy;
+import com.nutrisport.comun.config.MapStructConfig;
 
 /** Conversiones de entrenamientos y tipos de actividad. Falla al compilar si queda algún campo sin mapear. */
-@Mapper(unmappedTargetPolicy = ReportingPolicy.ERROR)
+@Mapper(config = MapStructConfig.class)
 public interface EntrenamientoMapper {
 
     @Mapping(target = "tipoActividadCodigo", source = "tipoActividad.codigo")

@@ -43,10 +43,14 @@ import org.springframework.web.bind.annotation.RestController;
  * mediante herramientas de solo lectura, así que con el consentimiento de salud revocado responde 403
  * CONSENTIMIENTO_REVOCADO (WebConfig). Las conversaciones y los mensajes de otro usuario, 404. La respuesta es
  * completa (el streaming es Visión).
+ * <p>
+ * Una cuenta con el rol ADMIN tiene el asistente del panel de administración: otro prompt, sugerencias propias y solo
+ * herramientas con recuentos del catálogo y de las cuentas (nunca datos de salud), así que el consentimiento de salud
+ * no se le exige aquí.
  */
 @RestController
 @RequestMapping("/api/v1/asistente")
-@PreAuthorize("hasRole('DEPORTISTA')")
+@PreAuthorize("hasAnyRole('DEPORTISTA', 'ADMIN')")
 @Tag(name = "Asistente", description = "Conversaciones con el asistente nutricional: responde en castellano con los "
         + "datos reales del usuario, que consulta con herramientas de solo lectura (resumen diario, comidas, "
         + "entrenamientos, menú y tendencias); los temas sensibles reciben una respuesta segura sin llamar al modelo.")

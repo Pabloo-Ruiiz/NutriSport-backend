@@ -8,10 +8,10 @@ import com.nutrisport.comun.dto.Nutrientes;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.ReportingPolicy;
+import com.nutrisport.comun.config.MapStructConfig;
 
 /** Conversiones de comidas. Los avisos los calcula el servicio. Falla al compilar si queda algún campo sin mapear. */
-@Mapper(unmappedTargetPolicy = ReportingPolicy.ERROR, imports = Nutrientes.class)
+@Mapper(config = MapStructConfig.class, imports = Nutrientes.class)
 public interface ComidaMapper {
 
     @Mapping(target = "totales", expression = "java(new Nutrientes(registro.getTotalKcal(), "

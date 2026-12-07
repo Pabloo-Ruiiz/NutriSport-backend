@@ -13,6 +13,7 @@ import com.nutrisport.asistente.entidad.MensajeIa;
 import com.nutrisport.asistente.entidad.RolMensaje;
 import com.nutrisport.asistente.repositorio.ConversacionIaRepositorio;
 import com.nutrisport.asistente.repositorio.MensajeIaRepositorio;
+import com.nutrisport.auth.entidad.Rol;
 import com.nutrisport.auth.repositorio.UsuarioRepositorio;
 import com.nutrisport.auth.seguridad.SeguridadUtils;
 import com.nutrisport.comun.dto.ErrorCampo;
@@ -59,7 +60,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Enviar un mensaje: se comprueba el límite diario de mensajes (429), se guarda el mensaje del usuario y, si trata un
  * tema sensible ({@link FiltroTemasSensibles}), se responde con un texto seguro sin llamar al modelo (y sin contar
  * para el límite). Si no, se llama al asistente con el perfil resumido, las restricciones y el historial, fuera de
- * las transacciones, y se guarda la respuesta con las herramientas usadas y los tokens; el uso se registra (también
+ * las transacciones. Una cuenta con el rol ADMIN usa el asistente del panel de administración (sin perfil deportivo
+ * ni datos de salud, con sus propias sugerencias). Se guarda la respuesta con las herramientas usadas y los tokens; el uso se registra (también
  * si el proveedor falla, 503).
  */
 @Service
@@ -69,6 +71,12 @@ public class AsistenteServicio {
     static final int LONGITUD_TITULO = 60;
     static final int LONGITUD_VISTA_PREVIA = 120;
     static final int MENSAJES_HISTORIAL = 12;
+    /** Preguntas para empezar del asistente del panel de administración. */
+    static final List<String> SUGERENCIAS_ADMIN = List.of(
+            "¿Cuántos alimentos tienen los alérgenos sin revisar?",
+            "¿Cuántas recetas hay sin publicar?",
+            "Resumen de las cuentas de usuarios",
+            "¿Cómo importo alimentos desde un CSV?");
     static final String RESPUESTA_VACIA = "No he podido generar una respuesta. Inténtalo de nuevo en un momento.";
 
     private static final String NO_ENCONTRADA = "La conversación no existe";
@@ -187,6 +195,7 @@ public class AsistenteServicio {
      */
     public MensajeResponse enviarMensaje(UUID conversacionId, EnviarMensajeRequest peticion) {
         UUID usuarioId = seguridadUtils.usuarioActualId();
+        boolean administrador = esAdministrador();
         String contenido = peticion.contenido().strip();
 
         Preparacion preparacion = escritura.execute(estado -> {
@@ -199,12 +208,17 @@ public class AsistenteServicio {
             }
             conversacion.setUltimoMensajeEn(ahora());
 
-            Optional<RespuestaSegura> segura = filtro.evaluar(contenido);
+            // El filtro de temas sensibles protege al deportista; el administrador no recibe pautas de salud.
+            Optional<RespuestaSegura> segura = administrador ? Optional.empty() : filtro.evaluar(contenido);
             if (segura.isPresent()) {
                 LOG.info("Mensaje al asistente con tema sensible ({}): respuesta segura sin llamar al modelo",
                         segura.get().motivo());
                 return new Preparacion(null, mensaje(guardarRespuesta(conversacion, segura.get().texto(),
                         List.of(), null, null)));
+            }
+            if (administrador) {
+                return new Preparacion(new ContextoChat(usuarioId, "cuenta de administración", "no aplica",
+                        historial, contenido, true), null);
             }
             return new Preparacion(new ContextoChat(usuarioId, perfilResumido(usuarioId),
                     restriccionesServicio.estrictasDe(usuarioId).descripcion(), historial, contenido), null);
@@ -256,6 +270,9 @@ public class AsistenteServicio {
      */
     @Transactional(readOnly = true)
     public List<String> sugerencias() {
+        if (esAdministrador()) {
+            return SUGERENCIAS_ADMIN;
+        }
         UUID usuarioId = seguridadUtils.usuarioActualId();
         LocalDate hoy = LocalDate.now(reloj);
         int hora = LocalTime.now(reloj).getHour();
@@ -284,6 +301,11 @@ public class AsistenteServicio {
     // ---------------------------------------------------------------------------------------------
     // Auxiliares
     // ---------------------------------------------------------------------------------------------
+
+    /** La cuenta autenticada tiene el rol ADMIN: usa el asistente del panel de administración. */
+    private boolean esAdministrador() {
+        return seguridadUtils.usuarioActual().getRoles().contains(Rol.ADMIN);
+    }
 
     private ConversacionIa propia(UUID id, UUID usuarioId) {
         return conversacionRepositorio.findByIdAndUsuarioId(id, usuarioId)

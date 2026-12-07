@@ -1,0 +1,88 @@
+# Prueba en local de las TRES imágenes que se despliegan en Google Cloud, con la misma configuración que
+# tendrán allí (perfil de producción, sin tareas programadas, correo e IA síncronos). Gratis: se ejecuta en
+# tu ordenador. Ver docs/Guia_Despliegue_GoogleCloud_BajoCoste.md, apartado 5.
+#
+#   cd NutriSport-backend
+#   ./docker/postgres/generar-sql-inicial.sh --datos-demo     (necesita nutrisport-backend:latest construida)
+#   docker compose -f docker-compose.gcp.yml up -d --build
+#
+# Puertos distintos de los del docker-compose.yml de desarrollo y de MotorLab para que no choquen:
+#   frontend http://localhost:8082 · backend http://localhost:8092 · MinIO http://localhost:9010
+# Las contraseñas de este fichero son SOLO de prueba local; en Google Cloud se generan en Secret Manager.
+
+name: nutrisport-gcp-local
+
+services:
+  db:
+    build: docker/postgres
+    image: nutrisport-db:latest
+    environment:
+      POSTGRES_PASSWORD: nutrisport_local
+      ADMIN_EMAIL: admin@nutrisport.example
+      ADMIN_PASS: Admin1234!
+    # Los mismos límites de memoria que en la VM e2-micro de Google Cloud
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nutrisport_usr -d nutrisportdb"]
+      interval: 5s
+      retries: 20
+
+  # Hace el papel de Cloud Storage (en Google Cloud las fotos van a un bucket con la API S3)
+  minio:
+    image: cgr.dev/chainguard/minio
+    user: "0"
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: nutrisport_minio
+      MINIO_ROOT_PASSWORD: nutrisport_minio_local
+    ports:
+      - "9010:9000"
+    volumes:
+      - minio:/data
+
+  backend:
+    build: .
+    image: nutrisport-backend:latest
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/nutrisportdb
+      DB_USER: nutrisport_usr
+      DB_PASS: nutrisport_local
+      JWT_SECRET: prueba-local-no-usar-en-la-nube-0123456789abcdefghijklmnopqrstuvwxyz
+      APP_FRONTEND_URL: http://localhost:8082
+      # En local se entra por http; en Google Cloud (https) se deja el valor por defecto (true)
+      APP_COOKIE_SECURE: "false"
+      # Igual que en Cloud Run
+      APP_TAREAS_ACTIVAS: "false"
+      APP_CORREO_ASYNC_SINCRONO: "true"
+      APP_IA_ASYNC_SINCRONO: "true"
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: INFO
+      # Sin correo configurado: el enlace de verificación se escribe en el log del backend
+      MAIL_ENLACE_EN_LOG: "true"
+      MINIO_USER: nutrisport_minio
+      MINIO_PASS: nutrisport_minio_local
+      APP_ALMACENAMIENTO_ENDPOINT: http://minio:9000
+      APP_ALMACENAMIENTO_ENDPOINT_PUBLICO: http://localhost:9010
+    ports:
+      - "8092:8080"
+
+  frontend:
+    build: ../NutriSport-frontend
+    image: nutrisport-frontend:latest
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: http://backend:8080
+      FOTOS_URL: http://localhost:9010
+    ports:
+      - "8082:80"
+
+volumes:
+  pgdata:
+  minio:

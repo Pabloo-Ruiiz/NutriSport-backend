@@ -1,5 +1,7 @@
 package com.nutrisport.ia.adaptador.simulado;
 
+import com.nutrisport.asistente.herramientas.HerramientasAdmin;
+import com.nutrisport.asistente.herramientas.HerramientasAdmin.EstadoCatalogo;
 import com.nutrisport.asistente.herramientas.HerramientasAsistente;
 import com.nutrisport.asistente.herramientas.HerramientasAsistente.ResumenDia;
 import com.nutrisport.comun.util.TextoNormalizado;
@@ -32,18 +34,28 @@ public class ChatAsistenteSimulado implements ChatAsistentePuerto {
             + "proteína has tomado ayer y hoy. Mis recomendaciones son orientativas y no sustituyen el consejo de un "
             + "profesional.";
 
+    static final String RESPUESTA_FIJA_ADMIN = "Soy el asistente del panel de administración en modo simulado: "
+            + "ahora mismo solo puedo darte los recuentos del catálogo (pregúntame por los alérgenos sin revisar o "
+            + "las recetas sin publicar). Desde administración nunca se ven datos de salud de los usuarios.";
+
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final HerramientasAsistente herramientas;
+    private final HerramientasAdmin herramientasAdmin;
     private final Clock reloj;
 
-    public ChatAsistenteSimulado(HerramientasAsistente herramientas, Clock reloj) {
+    public ChatAsistenteSimulado(HerramientasAsistente herramientas, HerramientasAdmin herramientasAdmin,
+            Clock reloj) {
         this.herramientas = herramientas;
+        this.herramientasAdmin = herramientasAdmin;
         this.reloj = reloj;
     }
 
     @Override
     public RespuestaChat responder(ContextoChat contexto) {
+        if (contexto.administrador()) {
+            return responderAdmin(contexto);
+        }
         if (!TextoNormalizado.normalizar(contexto.mensaje()).contains("proteina")) {
             return new RespuestaChat(RESPUESTA_FIJA, List.of(), 0, 0, MODELO);
         }
@@ -56,6 +68,23 @@ public class ChatAsistenteSimulado implements ChatAsistentePuerto {
         ResumenDia deHoy = herramientas.resumenDiario(hoy, contextoHerramientas);
         String texto = "Ayer (" + ayer.fecha().format(FECHA) + ") tomaste " + proteina(ayer) + ". Hoy llevas "
                 + proteina(deHoy) + ".";
+        return new RespuestaChat(texto, usadas, 0, 0, MODELO);
+    }
+
+    /** Administrador: si pregunta por alérgenos, recetas o el catálogo, los recuentos reales; si no, un texto fijo. */
+    private RespuestaChat responderAdmin(ContextoChat contexto) {
+        String mensaje = TextoNormalizado.normalizar(contexto.mensaje());
+        if (!(mensaje.contains("alergeno") || mensaje.contains("receta") || mensaje.contains("catalogo"))) {
+            return new RespuestaChat(RESPUESTA_FIJA_ADMIN, List.of(), 0, 0, MODELO);
+        }
+        List<String> usadas = new CopyOnWriteArrayList<>();
+        EstadoCatalogo estado = herramientasAdmin.estadoCatalogo(new ToolContext(Map.of(
+                HerramientasAsistente.CLAVE_USUARIO, contexto.usuarioId(),
+                HerramientasAsistente.CLAVE_HERRAMIENTAS, usadas)));
+        String texto = "El catálogo tiene " + estado.alimentosActivos() + " alimentos activos, "
+                + estado.alimentosSinRevisarAlergenos() + " con los alérgenos sin revisar, "
+                + estado.recetasPublicadas() + " recetas publicadas y " + estado.recetasSinPublicar()
+                + " sin publicar.";
         return new RespuestaChat(texto, usadas, 0, 0, MODELO);
     }
 

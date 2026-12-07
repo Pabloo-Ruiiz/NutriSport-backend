@@ -232,6 +232,31 @@ class AsistenteControllerTest extends IntegracionBase {
                 .andExpect(jsonPath("$.codigo").value("CONSENTIMIENTO_REVOCADO"));
     }
 
+    @Test
+    void elAdministradorTieneElAsistenteDelPanelYNoElDeNutricion() throws Exception {
+        UsuarioConToken admin = crearAdminYToken();
+
+        // Sugerencias del panel, no de comidas ni entrenos
+        mockMvc.perform(con(get(RUTA + "/sugerencias"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("¿Cuántos alimentos tienen los alérgenos sin revisar?"))
+                .andExpect(jsonPath("$.length()").value(4));
+
+        String id = nuevaConversacion(admin);
+        // Una pregunta del catálogo se responde con los recuentos reales del panel
+        String respuesta = cuerpo(enviar(admin, id, "¿Cuántas recetas hay sin publicar?")
+                .andExpect(status().isCreated()));
+        assertThat(JsonPath.<String>read(respuesta, "$.contenido")).startsWith("El catálogo tiene")
+                .contains("sin publicar");
+        assertThat(JsonPath.<List<String>>read(respuesta, "$.herramientasUsadas")).containsExactly("estadoCatalogo");
+
+        // Nunca consulta datos de nutrición: preguntar por la proteína no usa las herramientas del deportista
+        String nutricion = cuerpo(enviar(admin, id, PREGUNTA).andExpect(status().isCreated()));
+        assertThat(JsonPath.<String>read(nutricion, "$.contenido")).contains("panel de administración")
+                .doesNotContain("g de proteína");
+        assertThat(JsonPath.<List<String>>read(nutricion, "$.herramientasUsadas")).isEmpty();
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     private String nuevaConversacion(UsuarioConToken usuario) throws Exception {

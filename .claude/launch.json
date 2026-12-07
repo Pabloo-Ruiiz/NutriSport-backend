@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location 'D:/2n GS/Entorn Servidor/NutriSport-backend'; ./mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=local'"],
+      "port": 8080
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location 'D:/2n GS/Entorn Servidor/NutriSport-frontend'; npm start"],
+      "port": 4200
+    }
+  ]
+}

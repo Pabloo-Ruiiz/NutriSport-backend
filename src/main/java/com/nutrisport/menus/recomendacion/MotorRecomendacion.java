@@ -224,12 +224,12 @@ public final class MotorRecomendacion {
     static String avisoFranja(TipoComida franja, Nivel nivel, ContextoGeneracion contexto) {
         return switch (nivel) {
             case ESTRICTO -> null;
-            case FRANJA_PARECIDA -> "Para " + nombre(franja) + " no hay recetas pensadas para esa franja: se han "
-                    + "elegido recetas compatibles de otra parecida";
+            case FRANJA_PARECIDA -> "Para " + nombre(franja) + " no hay recetas específicas de esa franja: se han "
+                    + "elegido recetas compatibles de otra franja parecida";
             case SIN_TIEMPO_MAXIMO -> "Para " + nombre(franja) + " ninguna receta compatible se prepara en "
                     + contexto.tiempoMaxMin() + " min o menos: se ha elegido la más rápida";
-            case NINGUNA -> "No hay ninguna receta compatible con tus alergias, intolerancias y dieta para "
-                    + nombre(franja) + ": añade o publica recetas para completarla";
+            case NINGUNA -> "Para " + nombre(franja) + " no hay ninguna receta compatible con tus alergias, "
+                    + "intolerancias y dieta: añade o publica recetas para completarla";
         };
     }
 
@@ -447,8 +447,16 @@ public final class MotorRecomendacion {
                 a.grasa().subtract(b.grasa()).max(BigDecimal.ZERO));
     }
 
+    /** Comienzo del aviso de un día que queda fuera del margen (para agruparlos al explicar el menú). */
+    public static final String PREFIJO_AVISO_FUERA_DE_TOLERANCIA = "Con las recetas compatibles disponibles";
+
+    /** Si el aviso es el de un día fuera del margen de ±10 % de kcal y ±15 % de proteína. */
+    public static boolean esAvisoFueraDeTolerancia(String aviso) {
+        return aviso.startsWith(PREFIJO_AVISO_FUERA_DE_TOLERANCIA);
+    }
+
     private static String avisoFueraDeTolerancia(Nutrientes total, Nutrientes objetivo) {
-        return String.format(ES, "Con las recetas compatibles disponibles, la combinación más cercana se queda en %s "
+        return String.format(ES, PREFIJO_AVISO_FUERA_DE_TOLERANCIA + ", la combinación más cercana se queda en %s "
                         + "kcal de %s (%s %%) y %s g de proteína de %s (%s %%)",
                 entero(total.kcal()), entero(objetivo.kcal()), diferenciaPct(total.kcal(), objetivo.kcal()),
                 entero(total.proteina()), entero(objetivo.proteina()),

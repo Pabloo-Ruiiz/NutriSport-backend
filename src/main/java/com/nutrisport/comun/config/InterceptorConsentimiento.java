@@ -1,5 +1,6 @@
 package com.nutrisport.comun.config;
 
+import com.nutrisport.auth.entidad.Rol;
 import com.nutrisport.auth.seguridad.UsuarioAutenticado;
 import com.nutrisport.comun.excepcion.AccesoDenegadoException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,11 +25,19 @@ public class InterceptorConsentimiento implements HandlerInterceptor {
         Authentication autenticacion = SecurityContextHolder.getContext().getAuthentication();
         // Sin usuario autenticado no hay nada que comprobar: la seguridad ya responde 401
         if (autenticacion != null && autenticacion.getPrincipal() instanceof UsuarioAutenticado usuario
-                && !usuario.isConsentimientoVigente()) {
+                && !usuario.isConsentimientoVigente() && !asistenteDeAdministracion(peticion, usuario)) {
             throw new AccesoDenegadoException("CONSENTIMIENTO_REVOCADO",
                     "Has revocado el consentimiento para tratar tus datos de salud. "
                             + "Vuelve a darlo en tu cuenta para usar esta función");
         }
         return true;
+    }
+
+    /**
+     * El asistente de una cuenta con el rol ADMIN es el del panel de administración: no trata datos de salud
+     * (AsistenteServicio), así que no depende del consentimiento.
+     */
+    private static boolean asistenteDeAdministracion(HttpServletRequest peticion, UsuarioAutenticado usuario) {
+        return usuario.getRoles().contains(Rol.ADMIN) && peticion.getRequestURI().contains("/api/v1/asistente");
     }
 }

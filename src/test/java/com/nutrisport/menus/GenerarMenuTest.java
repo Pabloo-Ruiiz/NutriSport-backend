@@ -104,6 +104,11 @@ class GenerarMenuTest extends IntegracionBase {
                 .andExpect(jsonPath("$.explicacion").value(org.hamcrest.Matchers.startsWith("Menú semanal de 7 días")))
                 .andExpect(jsonPath("$.explicacion").value(
                         org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Respuesta simulada"))))
+                // Tres frases en orden fijo: energía, entrenamiento y restricciones
+                .andExpect(jsonPath("$.explicacion").value(org.hamcrest.Matchers.containsString(
+                        "Incluye 1 día de entrenamiento (miércoles), con más energía para cubrir el gasto")))
+                .andExpect(jsonPath("$.explicacion").value(org.hamcrest.Matchers.endsWith(
+                        "así que se ha elegido entre todas las recetas publicadas.")))
                 .andExpect(jsonPath("$.dias[2].diaEntreno").value(true))
                 .andExpect(jsonPath("$.dias[0].diaEntreno").value(false)));
 
@@ -132,7 +137,7 @@ class GenerarMenuTest extends IntegracionBase {
         ArgumentCaptor<Map<String, Object>> variables = ArgumentCaptor.forClass(Map.class);
         verify(generacionTexto).generar(eq("explicacion-menu"), variables.capture());
         assertThat(variables.getValue()).containsOnlyKeys("tipo", "dias", "objetivoMedioKcal", "mediaKcal",
-                "ajustePorcentaje", "diasEntreno", "restricciones", "diasConAviso");
+                "ajustePorcentaje", "numeroDiasEntreno", "diasEntreno", "restricciones", "diasConAviso");
         assertThat(variables.getValue().toString()).doesNotContain(ana.usuario().getEmail())
                 .doesNotContain(ana.usuario().getNombre());
         assertThat(variables.getValue()).containsEntry("restricciones", "ninguna").containsEntry("dias", 7);
@@ -220,6 +225,27 @@ class GenerarMenuTest extends IntegracionBase {
                 .andExpect(jsonPath("$.fechaInicio").value(LUNES.plusDays(3).toString()))
                 .andExpect(jsonPath("$.fechaFin").value(LUNES.plusDays(9).toString()))
                 .andExpect(jsonPath("$.dias.length()").value(7));
+    }
+
+    @Test
+    void alGenerarSobreFechasConOtroMenuActivoElAnteriorSeArchiva() throws Exception {
+        crearPerfil(ana);
+        recetasDePrueba(true);
+
+        String primero = JsonPath.read(respuesta(generar(ana, "SEMANAL", LUNES, "Primero", false)
+                .andExpect(status().isCreated())), "$.id");
+        String diaSuelto = JsonPath.read(respuesta(generar(ana, "DIARIO", LUNES.plusDays(7), null, false)
+                .andExpect(status().isCreated())), "$.id");
+        String segundo = JsonPath.read(respuesta(generar(ana, "SEMANAL", LUNES.plusDays(2), "Segundo", false)
+                .andExpect(status().isCreated())), "$.id");
+
+        assertThat(estado(primero)).isEqualTo(EstadoMenu.ARCHIVADO);
+        assertThat(estado(diaSuelto)).isEqualTo(EstadoMenu.ARCHIVADO);
+        assertThat(estado(segundo)).isEqualTo(EstadoMenu.ACTIVO);
+    }
+
+    private EstadoMenu estado(String menuId) {
+        return menuRepositorio.findById(java.util.UUID.fromString(menuId)).orElseThrow().getEstado();
     }
 
     @Test

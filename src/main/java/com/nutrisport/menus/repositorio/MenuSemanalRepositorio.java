@@ -8,6 +8,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.util.List;
@@ -40,6 +41,23 @@ public interface MenuSemanalRepositorio extends JpaRepository<MenuSemanal, UUID>
             """)
     Page<MenuSemanal> buscar(@Param("usuarioId") UUID usuarioId, @Param("favorito") Boolean favorito,
             @Param("desde") LocalDate desde, Pageable pageable);
+
+    /**
+     * Archiva los menús ACTIVO del usuario que se solapan con [inicio, fin], salvo {@code excluido} (puede ser null).
+     * Así cada día tiene como mucho un menú activo.
+     *
+     * @return cuántos menús se han archivado
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update MenuSemanal m set m.estado = com.nutrisport.menus.entidad.EstadoMenu.ARCHIVADO
+             where m.usuario.id = :usuarioId
+               and m.estado = com.nutrisport.menus.entidad.EstadoMenu.ACTIVO
+               and m.fechaInicio <= :fin and m.fechaFin >= :inicio
+               and (:excluido is null or m.id <> :excluido)
+            """)
+    int archivarActivosSolapados(@Param("usuarioId") UUID usuarioId, @Param("inicio") LocalDate inicio,
+            @Param("fin") LocalDate fin, @Param("excluido") UUID excluido);
 
     /** Todos los menús del usuario por fecha de inicio (exportación de datos); sus comidas se cargan por lotes. */
     List<MenuSemanal> findByUsuarioIdOrderByFechaInicioAscIdAsc(UUID usuarioId);

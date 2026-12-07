@@ -22,6 +22,7 @@ import com.nutrisport.recetas.entidad.Receta;
 import com.nutrisport.recetas.entidad.RecetaIngrediente;
 import com.nutrisport.recetas.repositorio.RecetaRepositorio;
 import com.nutrisport.recetas.servicio.CalculoNutricionalServicio;
+import com.nutrisport.recetas.servicio.FotosRecetasServicio;
 import com.nutrisport.recetas.servicio.RecetaServicio;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -182,7 +183,12 @@ public class AdminRecetaServicio {
             throw new PeticionInvalidaException(DATOS_NO_VALIDOS, errores);
         }
 
-        receta.setNombre(peticion.nombre().strip());
+        String nombre = peticion.nombre().strip();
+        if (FotosRecetasServicio.FUENTE_IA.equals(receta.getImagenFuente()) && !nombre.equals(receta.getNombre())) {
+            // Otro plato: la imagen generada ya no le corresponde y se genera de nuevo en la próxima pasada
+            receta.setImagenConCredito(null, null, null, null, null);
+        }
+        receta.setNombre(nombre);
         receta.setDescripcion(peticion.descripcion() == null || peticion.descripcion().isBlank() ? null
                 : peticion.descripcion().strip());
         receta.setCategoria(categoria);
